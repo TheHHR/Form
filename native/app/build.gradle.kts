@@ -78,9 +78,9 @@ fun wwwAssets(name: String, vararg patterns: String) = tasks.register<WwwAssets>
     out.set(layout.buildDirectory.dir("generated/$name"))
 }
 val catalogAssets = wwwAssets("catalogAssets", "data/exercises.js", "images/**")
-// Exercise videos are bundled in prod (owner re-enabled them 2026-11-27); -Pform.videos=false leaves them out.
+// Exercise animations are bundled in prod as MP4 (www/anim, 23 MB; the www/videos GIFs were 125 MB). -Pform.videos=false leaves them out.
 val withVideos = providers.gradleProperty("form.videos").orNull != "false"
-val videoAssets = wwwAssets("videoAssets", "videos/**")
+val videoAssets = wwwAssets("videoAssets", "anim/**")
 
 androidComponents {
     onVariants { v ->
@@ -100,7 +100,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-    implementation("io.coil-kt.coil3:coil-gif:3.6.3")
     implementation("androidx.health.connect:connect-client:1.1.0")
     // Pin a current Fragment: ActivityResult APIs need >= 1.3 and some libraries pull an old one transitively.
     implementation("androidx.fragment:fragment:1.8.9")

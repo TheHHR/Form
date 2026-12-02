@@ -106,7 +106,7 @@ cd native
 |---|---|
 | `native/` | The Android app (Kotlin, Compose, Material 3 Expressive, Glance widget) |
 | `native/version.properties` | App version; bump it to ship a release |
-| `www/data`, `www/images`, `www/videos` | Exercise catalog, stills and animations bundled into the APK |
+| `www/data`, `www/images`, `www/anim` | Exercise catalog, stills and animations bundled into the APK |
 | `docs/` | The website ([thehhr.github.io/Form](https://thehhr.github.io/Form/)) |
 | `.github/workflows/android-build.yml` | CI: builds, signs and publishes the release APK |
 

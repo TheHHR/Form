@@ -48,6 +48,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,25 +89,72 @@ fun assetUri(path: String) = "file:///android_asset/$path"
 
 @Composable
 fun ExerciseImage(exercise: Exercise?, modifier: Modifier = Modifier, animated: Boolean = false, size: Dp? = null) {
-    val path = when {
-        exercise == null -> ""
-        animated && Media.hasVideos && exercise.gif.isNotEmpty() -> exercise.gif
-        else -> exercise.image
-    }
+    val path = exercise?.image.orEmpty()
+    // The catalog names the GIF ("videos/0001-x.gif"); the APK carries the same animation as MP4 ("anim/0001-x.mp4").
+    val video = exercise?.gif?.takeIf { animated && Media.hasVideos && it.isNotEmpty() }
+        ?.let { "anim/" + it.substringAfterLast('/').substringBeforeLast('.') + ".mp4" }
     val base = (if (size != null) modifier.size(size) else modifier).clip(MaterialTheme.shapes.medium)
-    if (path.isEmpty()) {
+    if (path.isEmpty() && video == null) {
         Box(base.background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.FitnessCenter, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
-    SubcomposeAsyncImage(
-        model = assetUri(path),
-        contentDescription = exercise?.let { "Demonstration of ${it.name}" },
-        contentScale = ContentScale.Crop,
-        // The exercise stills are drawn on white.
-        modifier = base.background(androidx.compose.ui.graphics.Color.White),
-        error = { Box(Modifier, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.FitnessCenter, null) } },
+    // The exercise stills are drawn on white; the video fades in over the still once its first frame is up,
+    // then the still goes away (it would show through the video's edges).
+    var playing by remember(video) { mutableStateOf(false) }
+    Box(base.background(androidx.compose.ui.graphics.Color.White)) {
+        if (path.isNotEmpty() && !playing) SubcomposeAsyncImage(
+            model = assetUri(path),
+            contentDescription = exercise?.let { "Demonstration of ${it.name}" },
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize(),
+            error = { Box(Modifier, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.FitnessCenter, null) } },
+        )
+        if (video != null) androidx.compose.runtime.key(video) { LoopingVideo(video, Modifier.matchParentSize()) { playing = true } }
+    }
+}
+
+/** Muted, looping MP4 from the APK assets on a TextureView (clips to Compose shapes, unlike SurfaceView). Square videos only. */
+@Composable
+private fun LoopingVideo(assetPath: String, modifier: Modifier, onFirstFrame: () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "video")
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier.graphicsLayer { this.alpha = alpha },
+        factory = { ctx ->
+            android.view.TextureView(ctx).apply {
+                isOpaque = false
+                // The H.264 files decode white as #FDFDFD (limited range); scale by 255/253 so they sit on pure white.
+                val lift = 255f / 253f
+                setLayerPaint(android.graphics.Paint().apply {
+                    colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setScale(lift, lift, lift, 1f) })
+                })
+                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                    var player: android.media.MediaPlayer? = null
+                    var surface: android.view.Surface? = null
+                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        val s = android.view.Surface(st).also { surface = it }
+                        // A missing or broken file just leaves the still showing.
+                        player = runCatching {
+                            android.media.MediaPlayer().apply {
+                                ctx.assets.openFd(assetPath).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                                setSurface(s); isLooping = true; setVolume(0f, 0f)
+                                setOnInfoListener { _, what, _ -> if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) { shown = true; onFirstFrame() }; false }
+                                setOnPreparedListener { it.start() }
+                                prepareAsync()
+                            }
+                        }.getOrNull()
+                    }
+                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                        player?.release(); player = null; surface?.release(); surface = null
+                        return true
+                    }
+                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                }
+            }
+        },
     )
 }
 

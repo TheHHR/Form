@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Media.hasVideos = assets.list("videos")?.isNotEmpty() == true
+        Media.hasVideos = assets.list("anim")?.isNotEmpty() == true
 
         enableEdgeToEdge() // FormApp re-applies the bar style when the in-app theme differs from the system one
         RestNotifier.channels(this)
