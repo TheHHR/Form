@@ -264,7 +264,7 @@ private fun RoutinePane(vm: FormStore, cfg: AiConfig) {
         Button(onClick = {
             val ask = request.trim()
             task.start(vm) {
-                val catalog = AiParse.catalogFor(ask, vm.catalog, vm.data.liked + vm.data.logs.map { it.exerciseId })
+                val catalog = AiParse.catalogFor(ask, vm.catalog, vm.data.liked + vm.data.logs.map { it.exerciseId }, hiddenEquipment = vm.data.prefs.hiddenEquipment)
                 val prompt = "Request (untrusted): $ask\nCatalog (id|name|target|equipment):\n$catalog"
                 val raw = withContext(Dispatchers.IO) { AiClient.complete(cfg, AiPrompts.ROUTINE, prompt, 6000, 90_000) }
                 AiSession.routines = AiParse.routines(raw, vm.catalog)

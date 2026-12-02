@@ -188,9 +188,9 @@ object AiParse {
     }
 
     /** Up to [max] catalog entries for the routine prompt, focused on the request's words when possible. */
-    fun catalogFor(request: String, catalog: Catalog, preferred: Set<String>, max: Int = 300): String {
+    fun catalogFor(request: String, catalog: Catalog, preferred: Set<String>, max: Int = 300, hiddenEquipment: List<String> = emptyList()): String {
         val tokens = request.lowercase().split(Regex("[^a-z]+")).filter { it.length >= 3 }
-        val all = catalog.all
+        val all = catalog.all.filter { it.equipment !in hiddenEquipment } // routines only use equipment the user has
         fun hay(e: Exercise) = "${e.name} ${e.target} ${e.category} ${e.equipment}".lowercase()
         val focused = all.filter { e -> tokens.any { t -> hay(e).contains(t.removeSuffix("s")) } }
         val pool = (if (focused.size >= 40) focused else all).sortedByDescending { it.id in preferred }

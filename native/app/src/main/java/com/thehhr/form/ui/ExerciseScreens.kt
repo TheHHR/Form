@@ -59,6 +59,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,13 +78,17 @@ import com.thehhr.form.data.ProgressLog
 import com.thehhr.form.data.WorkoutLogic
 import com.thehhr.form.data.jsTitle
 
-/** The web app's search: every token must match; "curls" also matches "curl". `#0025` searches ids. */
-fun matches(e: Exercise, query: String, tags: List<String>): Boolean {
+/** Lower-cased text an exercise is searched by (name, muscles, equipment, tags). Built once per exercise, not per keystroke. */
+fun searchText(e: Exercise, tags: List<String>) =
+    (listOf(e.name, e.category, e.target, e.equipment, e.muscleGroup) + e.secondary + tags).joinToString(" ").lowercase()
+
+/** The web app's search: every token must match; "curls" also matches "curl". `#0025` searches ids. Takes [searchText]. */
+fun matcher(query: String): (Exercise, String) -> Boolean {
     val q = query.trim().lowercase()
-    if (q.isEmpty()) return true
-    if (q.startsWith("#")) return e.id.startsWith(q.drop(1).trim())
-    val hay = (listOf(e.name, e.category, e.target, e.equipment, e.muscleGroup) + e.secondary + tags).joinToString(" ").lowercase()
-    return q.split(Regex("\\s+")).all { t -> hay.contains(t) || (t.length >= 3 && t.endsWith("s") && hay.contains(t.dropLast(1))) }
+    if (q.isEmpty()) return { _, _ -> true }
+    if (q.startsWith("#")) { val id = q.drop(1).trim(); return { e, _ -> e.id.startsWith(id) } }
+    val tokens = q.split(Regex("\\s+"))
+    return { _, hay -> tokens.all { t -> hay.contains(t) || (t.length >= 3 && t.endsWith("s") && hay.contains(t.dropLast(1))) } }
 }
 
 @Composable
@@ -109,14 +114,20 @@ fun LibraryScreen(vm: FormStore, nav: Nav, pick: Pick?, f: LibraryFilters) {
     val d = vm.data
     val logged = remember(d.logs) { d.logs.map { it.exerciseId }.toSet() }
     val tags = vm.allTags
+    // Typing updates the field at once; the 1,300-exercise filter runs once typing pauses.
+    var searched by remember { mutableStateOf(query) }
+    LaunchedEffect(query) { if (query.isNotBlank()) kotlinx.coroutines.delay(250); searched = query }
+    val hay = remember(d.customExercises, d.exerciseTags) { vm.catalog.all.associate { it.id to searchText(it, d.exerciseTags[it.id].orEmpty()) } }
+    val match = remember(searched) { matcher(searched) }
+    val hidden = d.prefs.hiddenEquipment
     // Each filter row is checked against all the *other* filters, so a pill that would empty the list can be dimmed.
-    fun passes(e: com.thehhr.form.data.Exercise, skip: String = "") =
+    fun passes(e: com.thehhr.form.data.Exercise, skip: String = "") = e.equipment !in hidden &&
         (skip == "category" || category.isEmpty() || e.category == category) && (skip == "target" || target.isEmpty() || e.target == target) &&
             (skip == "equipment" || equipment.isEmpty() || e.equipment == equipment) &&
             (skip == "liked" || !likedOnly || e.id in d.liked) && (skip == "logged" || !loggedOnly || e.id in logged) &&
             (skip == "tag" || tag.isEmpty() || d.exerciseTags[e.id].orEmpty().any { it.equals(tag, true) }) &&
-            matches(e, query, d.exerciseTags[e.id].orEmpty())
-    val filterKeys = arrayOf<Any>(query, category, target, equipment, likedOnly, loggedOnly, tag, d.liked, logged, d.customExercises, d.exerciseTags)
+            match(e, hay[e.id].orEmpty())
+    val filterKeys = arrayOf<Any>(searched, hidden, hay, category, target, equipment, likedOnly, loggedOnly, tag, d.liked, logged, d.customExercises, d.exerciseTags)
     val list = remember(*filterKeys) { vm.catalog.all.filter { passes(it) }.sortedBy { it.name.lowercase() } }
     val open = remember(*filterKeys) {
         fun values(skip: String, f: (com.thehhr.form.data.Exercise) -> Iterable<String>) = vm.catalog.all.filter { passes(it, skip) }.flatMap(f).toSet()
@@ -211,7 +222,7 @@ fun LibraryScreen(vm: FormStore, nav: Nav, pick: Pick?, f: LibraryFilters) {
                         }
                     }
                     PillRow {
-                        selectedFirst(vm.catalog.equipmentOptions, equipment) { has("equipment", it) }.forEach { q ->
+                        selectedFirst(vm.catalog.equipmentOptions - hidden.toSet(), equipment) { has("equipment", it) }.forEach { q ->
                             Pill(equipment == q, { equipment = if (equipment == q) "" else q }, { Text(jsTitle(q)) }, enabled = equipment == q || has("equipment", q))
                         }
                     }

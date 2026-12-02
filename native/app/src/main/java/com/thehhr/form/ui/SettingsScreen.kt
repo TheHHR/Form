@@ -88,30 +88,7 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
                     SwitchItem(0, 1, "Wallpaper colors", "Use your phone's Material You palette instead of the accent", vm.dynamicColor) { vm.updateTheme(dynamic = it) }
                 }
             }
-            item {
-                // Selection grows and morphs to a cookie with the expressive spring; dimmed while wallpaper colors win.
-                Row(Modifier.fillMaxWidth().alpha(if (vm.dynamicColor) 0.4f else 1f), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Accents.forEach { (name, colors) ->
-                        val selected = prefs.accent == name
-                        val scale by androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0.82f,
-                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "accent")
-                        Box(
-                            // Shrinks to fit: eight 44 dp swatches overflow a phone-width row.
-                            Modifier.weight(1f, fill = false).widthIn(max = 44.dp).aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }
-                                .clip((if (selected) MaterialShapes.Cookie9Sided else MaterialShapes.Circle).toShape())
-                                .background(colors.first)
-                                .clickable(enabled = !vm.dynamicColor) { vm.setPrefs(prefs.copy(accent = name)) }
-                                .semantics { role = Role.RadioButton; contentDescription = "Accent $name" + if (selected) ", selected" else "" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(selected, enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
-                                exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                                Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = colors.second)
-                            }
-                        }
-                    }
-                }
-            }
+            item { AccentPicker(vm) }
 
             item { SectionTitle("Units") }
             item {
@@ -132,10 +109,11 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
                 ChoiceGroup(listOf(1 to "Mon", 6 to "Sat", 0 to "Sun"), prefs.weekStart, { vm.setPrefs(prefs.copy(weekStart = it)) })
             }
             item { Spacer(Modifier.height(12.dp)) }
+            item { EquipmentItem(vm) }
+            item { Spacer(Modifier.height(12.dp)) }
             item { SwitchItem(0, 4, "Rest timer", "Countdown after each set", prefs.restEnabled) { vm.setPrefs(prefs.copy(restEnabled = it)) } }
             item { SwitchItem(1, 4, "Rest sound", "Beep when rest ends", prefs.restSound) { vm.setPrefs(prefs.copy(restSound = it)) } }
-            item { ValueItem(2, 4, "Rest between sets", "${jsRound(prefs.restBetweenSets)} s", prefs.restBetweenSets, 30.0..300.0) { vm.setPrefs(prefs.copy(restBetweenSets = it)) } }
-            item { ValueItem(3, 4, "Rest between exercises", "${jsRound(prefs.restBetweenExercises)} s", prefs.restBetweenExercises, 30.0..300.0) { vm.setPrefs(prefs.copy(restBetweenExercises = it)) } }
+            item { RestSliders(vm, 2, 4) }
 
             item { SectionTitle("Reminders") }
             item { ReminderSettings(vm) }
@@ -145,15 +123,11 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
 
             item { SectionTitle("Body") }
             item { ChoiceGroup(listOf("m" to "Male", "f" to "Female"), if (profile.sex == "f") "f" else "m", { vm.setProfile(profile.copy(sex = it)) }, Modifier.padding(bottom = 12.dp)) }
-            val hUnit = if (prefs.units.height == "ftin") "in" else "cm"
-            val w = prefs.units.weight
-            item { ValueItem(0, 7, "Age", num(profile.age), profile.age, 10.0..110.0) { vm.setProfile(profile.copy(age = it)) } }
-            item { ValueItem(1, 7, "Height", "${num(profile.heightCm)} $hUnit", profile.heightCm, if (hUnit == "in") 20.0..120.0 else 50.0..300.0) { vm.setProfile(profile.copy(heightCm = it)) } }
-            item { ValueItem(2, 7, "Current weight", "${num(profile.currentWeight)} $w", profile.currentWeight, 20.0..1100.0) { vm.setProfile(profile.copy(currentWeight = it)) } }
-            item { ValueItem(3, 7, "Goal weight", "${num(profile.goalWeight)} $w", profile.goalWeight, 20.0..1100.0) { vm.setProfile(profile.copy(goalWeight = it)) } }
-            item { OptionItem(4, 7, "Activity level", ACTIVITY, profile.activity) { vm.setProfile(profile.copy(activity = it)) } }
-            item { OptionItem(5, 7, "Calorie goal", STRATEGY, profile.strategy) { vm.setProfile(profile.copy(strategy = it)) } }
-            item { OptionItem(6, 7, "Protein target", PROTEIN, profile.proteinRate) { vm.setProfile(profile.copy(proteinRate = it)) } }
+            item { BodySliders(vm) }
+            item { Spacer(Modifier.height(12.dp)) }
+            item { OptionItem(0, 3, "Activity level", ACTIVITY, profile.activity) { vm.setProfile(profile.copy(activity = it)) } }
+            item { OptionItem(1, 3, "Calorie goal", STRATEGY, profile.strategy) { vm.setProfile(profile.copy(strategy = it)) } }
+            item { OptionItem(2, 3, "Protein target", PROTEIN, profile.proteinRate) { vm.setProfile(profile.copy(proteinRate = it)) } }
 
             item { SectionTitle("Daily targets") }
             val calc = Fuel.calculated(profile, prefs.units)
@@ -175,28 +149,6 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
     }
 }
 
-// The original app's choices (www/index.html).
-private val ACTIVITY = listOf(
-    1.2 to ("Sedentary" to "Desk job, no workouts, <5,000 steps/day"),
-    1.375 to ("Light" to "Desk job + gym 1–3 days/wk or ~7,000 steps"),
-    1.55 to ("Moderate" to "Desk job + gym 3–5 days/wk or ~10,000 steps"),
-    1.725 to ("Heavy" to "Active job + gym 5–6 days/wk or ~13,000 steps"),
-    1.9 to ("Athlete / Extreme" to "Physical job + hard daily training"),
-)
-private val STRATEGY = listOf(
-    -500.0 to ("Cut" to "−500 kcal · ~0.5 kg loss/wk"),
-    -250.0 to ("Mild cut" to "−250 kcal · ~0.25 kg loss/wk"),
-    0.0 to ("Maintain" to "0 kcal · weight maintenance"),
-    250.0 to ("Lean bulk" to "+250 kcal · clean muscle gain"),
-    500.0 to ("Aggressive bulk" to "+500 kcal · maximum growth"),
-)
-private val PROTEIN = listOf(
-    2.0 to ("2.0 g/kg · Muscle growth" to "Optimal hypertrophy"),
-    2.2 to ("2.2 g/kg · Fat loss / cut" to "Preserves muscle in a deficit"),
-    1.8 to ("1.8 g/kg · Maintenance" to "Balanced fitness"),
-    1.6 to ("1.6 g/kg · Baseline / endurance" to "General health"),
-)
-
 /** Grouped row that opens a sheet of choices. A vault value outside the list shows as "Custom" and is left alone. */
 @Composable
 private fun OptionItem(index: Int, count: Int, title: String, options: List<Pair<Double, Pair<String, String>>>, value: Double, onPick: (Double) -> Unit) {
@@ -206,48 +158,45 @@ private fun OptionItem(index: Int, count: Int, title: String, options: List<Pair
     if (open) FormSheet(onDismissRequest = { open = false }) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text(title, style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
-            options.forEachIndexed { i, (v, labels) ->
-                val selected = v == value
-                androidx.compose.material3.SegmentedListItem(
-                    selected = selected, onClick = { onPick(v); open = false },
-                    shapes = androidx.compose.material3.ListItemDefaults.segmentedShapes(i, options.size),
-                    modifier = Modifier.padding(bottom = if (i < options.lastIndex) androidx.compose.material3.ListItemDefaults.SegmentedGap else 0.dp),
-                    supportingContent = { Text(labels.second) },
-                    trailingContent = { if (selected) Icon(Icons.Rounded.Check, "Selected") },
-                ) { Text(labels.first) }
-            }
+            OptionList(options, value) { onPick(it); open = false }
         }
     }
 }
 
-/** Daily target row: calculated (Auto) unless overridden (Custom). Tap to set; "Use calculated" clears the override. */
+/** Daily target slider: follows the calculated value (Auto) until moved (Custom); "Use calculated" clears the override. */
 @Composable
 private fun TargetItem(vm: FormStore, index: Int, count: Int, key: String, name: String, unit: String, value: Double, calculated: Double) {
-    var editing by remember { mutableStateOf(false) }
     val custom = vm.data.profile.overrides[key] != null
-    GroupedItem(index, count, onClick = { editing = true }, supporting = { Text(if (custom) "Custom · calculated ${jsRound(calculated)} $unit" else "Auto") },
-        trailing = { Text("${jsRound(value)} $unit", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary) }) { Text(name) }
-    if (editing) {
-        val range = Fuel.LIMITS.getValue(key)
-        var text by remember { mutableStateOf(jsRound(value).toString()) }
-        val n = com.thehhr.form.data.jsNumber(text)
-        val ok = n.isFinite() && n in range
-        fun set(v: Double?) {
-            val p = vm.data.profile
-            vm.setProfile(p.copy(overrides = if (v == null) p.overrides - key else p.overrides + (key to jsRound(v).toDouble())))
-            editing = false
+    val step = when (key) { "cals" -> 10.0; "water" -> 50.0; else -> 1.0 }
+    // Generous but useful slider spans; Fuel.LIMITS still bounds what the vault accepts.
+    val range = when (key) { "cals" -> 1000.0..5000.0; "water" -> 1000.0..6000.0; "p" -> 40.0..350.0; "c" -> 20.0..600.0; else -> 20.0..250.0 }
+    fun set(v: Double?) {
+        val p = vm.data.profile
+        vm.setProfile(p.copy(overrides = if (v == null) p.overrides - key else p.overrides + (key to jsRound(v).toDouble())))
+    }
+    SliderItem(index, count, name, jsRound(value).toDouble(), range, step, { "${jsRound(it)} $unit" }, onSet = { set(it) }, footer = {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (custom) "Custom · calculated ${jsRound(calculated)} $unit" else "Auto, from your body and goal", Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (custom) TextButton(onClick = { set(null) }) { Text("Use calculated") }
         }
-        AlertDialog(
-            onDismissRequest = { editing = false },
-            title = { Text("$name target") },
-            text = {
-                androidx.compose.material3.OutlinedTextField(text, { text = it }, singleLine = true, isError = !ok, suffix = { Text(unit) },
-                    supportingText = { Text("Calculated: ${jsRound(calculated)} $unit") },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-            },
-            confirmButton = { TextButton(onClick = { set(n) }, enabled = ok) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { set(null) }) { Text("Use calculated") } },
-        )
+    })
+}
+
+/** Settings row for the equipment the user has; opens [EquipmentPicker] in a sheet. */
+@Composable
+private fun EquipmentItem(vm: FormStore) {
+    var open by remember { mutableStateOf(false) }
+    GroupedItem(0, 1, onClick = { open = true }, supporting = { Text(equipmentSummary(vm.catalog.equipmentOptions, vm.data.prefs.hiddenEquipment)) }) {
+        Text("Equipment I have")
+    }
+    if (open) FormSheet(onDismissRequest = { open = false }) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Equipment I have", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(start = 4.dp))
+            Text("Exercises for equipment you turn off are hidden from the library and AI routines.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+            EquipmentPicker(vm)
+        }
     }
 }
 
@@ -318,15 +267,6 @@ private fun SwitchItem(index: Int, count: Int, title: String, subtitle: String, 
         trailing = { Switch(checked, onCheckedChange = null) }) { Text(title) }
 }
 
-/** Grouped row showing a value; tap to type a new one. */
-@Composable
-private fun ValueItem(index: Int, count: Int, title: String, display: String, value: Double, range: ClosedFloatingPointRange<Double>, onSet: (Double) -> Unit) {
-    var editing by remember { mutableStateOf(false) }
-    GroupedItem(index, count, onClick = { editing = true },
-        trailing = { Text(display, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary) }) { Text(title) }
-    if (editing) NumberDialog(title, value, range, { editing = false }, onSet)
-}
-
 /** Last update check this process, so reopening Settings doesn't hit GitHub again. */
 private object UpdateState { var result by mutableStateOf<com.thehhr.form.data.Updates.Release?>(null); var checked by mutableStateOf(false) }
 
@@ -369,5 +309,8 @@ private fun AboutItems() {
             supporting = { Text("Source code, releases and issues") }, trailing = external) { Text("GitHub") }
         GroupedItem(2, 3, onClick = { open(com.thehhr.form.data.Updates.DONATE) },
             supporting = { Text("Support development") }, trailing = external) { Text("Donate") }
+        androidx.compose.material3.TextButton(onClick = { open("https://github.com/TheHHR") }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
+            Text("Made by TheHHR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

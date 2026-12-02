@@ -67,6 +67,14 @@ class VaultFormatTest {
 
     // ---- deliberate fixes over the web app
 
+    @Test fun hiddenEquipmentRoundTrips() {
+        val d = load().let { it.copy(prefs = it.prefs.copy(hiddenEquipment = listOf("barbell", "cable"))) }
+        val text = format.writeConfig(d)
+        val back = format.applyConfig(format.parseConfig(text), VaultData(routines = d.routines))
+        assertEquals(listOf("barbell", "cable"), back.prefs.hiddenEquipment)
+        assertEquals(text, format.writeConfig(back.copy(customExercises = d.customExercises, exerciseTags = d.exerciseTags, liked = d.liked)))
+    }
+
     @Test fun mealsWithoutIdGetDistinctIds() {
         val text = "## Mon, Jan 5, 2026\n- A 10 kcal · **1p · 1c · 1f**\n- B 20 kcal · **2p · 2c · 2f**\n"
         val meals = format.parseNutritionDiary(text).values.single().meals

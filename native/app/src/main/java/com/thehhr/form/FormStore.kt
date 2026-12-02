@@ -401,7 +401,10 @@ class FormStore private constructor(val app: Application) {
 
     /** The web app's skipMealEntry: a zero "Skipped" entry for the slot (once). A real meal later replaces it, see [logMeal]. */
     fun skipMeal(date: String, slot: String) {
-        if (data.history[date]?.meals?.any { it.name == SKIPPED && it.category == slot } == true) return
+        val meals = data.history[date]?.meals.orEmpty().filter { it.category == slot }
+        if (meals.any { it.name == SKIPPED }) return
+        // A slot with food in it was eaten, not skipped.
+        if (meals.isNotEmpty()) { message = "$slot already has food logged"; return }
         editDay(date) { it.copy(meals = it.meals + MealEntry(newMealEntryId(), SKIPPED, 0.0, 0.0, 0.0, 0.0, slot)) }
         message = "$slot skipped"
     }

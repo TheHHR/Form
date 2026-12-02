@@ -218,6 +218,8 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
             // Web parity: holding Breakfast / Lunch / Dinner logs a zero "Skipped" entry for that slot.
             ChoiceGroup(Fuel.SLOTS.map { it to it }, slot, { slot = it }, longPressLabel = "Skip this meal", onLongPress = { s ->
                 if (s == "Snacks") return@ChoiceGroup
+                // A slot that already has food can't be skipped; the store says why, and the sheet stays open.
+                if (vm.data.history[date]?.meals.orEmpty().any { it.category == s && !it.isSkipPlaceholder }) { vm.skipMeal(date, s); return@ChoiceGroup }
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 vm.skipMeal(date, s); onClose()
             })

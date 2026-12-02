@@ -29,6 +29,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Restaurant
@@ -64,29 +67,55 @@ import com.thehhr.form.HealthSync
 import kotlinx.coroutines.launch
 
 /**
- * First run: what Form is, an optional Health Connect step, then the folder. Returning users (or ones who
- * skipped) go straight to the folder step, which is the only one Form can't work without.
+ * First run before a vault exists: what Form is, then the folder (the one thing Form can't work without). Returning
+ * users and errors land on the folder step. The rest of the welcome ([SetupScreen]) runs once the vault is open, so
+ * every choice there saves straight into it.
  */
 @Composable
 fun OnboardingScreen(vm: FormStore, error: String? = null) {
-    var step by rememberSaveable { mutableIntStateOf(if (vm.device.onboarded || error != null) 2 else 0) }
+    var step by rememberSaveable { mutableIntStateOf(if (vm.device.onboarded || error != null) 1 else 0) }
+    StepFrame(step, 2, onSkip = null) { s ->
+        when (s) {
+            0 -> IntroStep { step = 1 }
+            else -> FolderStep(vm, error)
+        }
+    }
+}
+
+/**
+ * Welcome, part two (vault open): Health Connect, body, goal, training and look. Everything is saved as it changes,
+ * so Skip just stops early; it all stays editable in Settings.
+ */
+@Composable
+fun SetupScreen(vm: FormStore, onDone: () -> Unit) {
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    fun finish() { vm.device.onboarded = true; onDone() }
+    androidx.activity.compose.BackHandler(step > 0) { step-- }
+    StepFrame(step, 5, onSkip = ::finish) { s ->
+        when (s) {
+            0 -> HealthStep(vm) { step = 1 }
+            1 -> BodyStep(vm) { step = 2 }
+            2 -> GoalStep(vm) { step = 3 }
+            3 -> TrainingStep(vm) { step = 4 }
+            else -> LookStep(vm, ::finish)
+        }
+    }
+}
+
+/** Dots + Skip on top, the step sliding in from the side it comes from. */
+@Composable
+private fun StepFrame(step: Int, count: Int, onSkip: (() -> Unit)?, content: @Composable (Int) -> Unit) {
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            StepDots(step, 3, Modifier.weight(1f))
-            if (step < 2) TextButton(onClick = { vm.device.onboarded = true; step = 2 }) { Text("Skip") }
+            StepDots(step, count, Modifier.weight(1f))
+            if (onSkip != null) TextButton(onClick = onSkip) { Text("Skip") }
         }
         AnimatedContent(step, Modifier.weight(1f), transitionSpec = {
             val dir = if (targetState > initialState) 1 else -1
             (slideInHorizontally(spatial) { it / 3 * dir } + fadeIn(fade)) togetherWith (slideOutHorizontally(spatial) { -it / 3 * dir } + fadeOut(fade))
-        }, label = "onboarding") { s ->
-            when (s) {
-                0 -> IntroStep { step = 1 }
-                1 -> HealthStep(vm) { vm.device.onboarded = true; step = 2 }
-                else -> FolderStep(vm, error)
-            }
-        }
+        }, label = "onboarding") { s -> content(s) }
     }
 }
 
@@ -117,6 +146,101 @@ private fun StepPage(content: @Composable () -> Unit, actions: @Composable () ->
         Spacer(Modifier.height(16.dp))
         actions()
     }
+}
+
+/** Setup page: a small shape-badge header, then settings controls (top-aligned and scrolling), then Continue. */
+@Composable
+private fun FormPage(icon: ImageVector, shape: androidx.graphics.shapes.RoundedPolygon, title: String, body: String, next: String = "Continue",
+                     onNext: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.size(72.dp).clip(shape.toShape()).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Text(title, style = MaterialTheme.typography.headlineMediumEmphasized)
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            content()
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        BigButton(next, onNext)
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+
+@Composable
+private fun BodyStep(vm: FormStore, onNext: () -> Unit) = FormPage(Icons.Rounded.Person, MaterialShapes.Cookie9Sided, "About you",
+    "Used to work out your daily calories, protein and water.", onNext = onNext) {
+    val prefs = vm.data.prefs
+    val u = prefs.units
+    if (!vm.unitsLocked) {
+        Label("Units")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChoiceGroup(listOf("kg" to "kg", "lb" to "lb"), u.weight, { vm.setPrefs(vm.data.prefs.copy(units = u.copy(weight = it))) }, Modifier.weight(1f))
+            ChoiceGroup(listOf("cm" to "cm", "ftin" to "ft / in"), u.height, { vm.setPrefs(vm.data.prefs.copy(units = u.copy(height = it))) }, Modifier.weight(1f))
+        }
+    }
+    Label("Sex")
+    ChoiceGroup(listOf("m" to "Male", "f" to "Female"), if (vm.data.profile.sex == "f") "f" else "m", { vm.setProfile(vm.data.profile.copy(sex = it)) })
+    Label("Body")
+    BodySliders(vm)
+}
+
+@Composable
+private fun GoalStep(vm: FormStore, onNext: () -> Unit) = FormPage(Icons.Rounded.Flag, MaterialShapes.Clover4Leaf, "Your goal",
+    "How active you are and where you're headed.", onNext = onNext) {
+    val p = vm.data.profile
+    Label("Activity")
+    OptionList(ACTIVITY, p.activity) { vm.setProfile(vm.data.profile.copy(activity = it)) }
+    Label("Calorie goal")
+    OptionList(STRATEGY, p.strategy) { vm.setProfile(vm.data.profile.copy(strategy = it)) }
+    Label("Protein")
+    OptionList(PROTEIN, p.proteinRate) { vm.setProfile(vm.data.profile.copy(proteinRate = it)) }
+    // Live result of the choices above.
+    val t = com.thehhr.form.data.Fuel.effective(vm.data.profile, vm.data.prefs.units)
+    androidx.compose.material3.Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Text("Your daily targets", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("${com.thehhr.form.data.jsRound(t.cals)} kcal", style = MaterialTheme.typography.displaySmallEmphasized, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("${com.thehhr.form.data.jsRound(t.p)} g protein · ${com.thehhr.form.data.jsRound(t.c)} g carbs · ${com.thehhr.form.data.jsRound(t.f)} g fat · " +
+                "${com.thehhr.form.data.jsRound(t.water)} ml water", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+    }
+}
+
+@Composable
+private fun TrainingStep(vm: FormStore, onNext: () -> Unit) = FormPage(Icons.Rounded.FitnessCenter, MaterialShapes.Cookie12Sided, "Your training",
+    "Pick the equipment you have. Exercises for the rest are hidden from the library and AI routines.", onNext = onNext) {
+    val prefs = vm.data.prefs
+    Label("Equipment")
+    EquipmentPicker(vm)
+    Label("Week starts on")
+    ChoiceGroup(listOf(1 to "Mon", 6 to "Sat", 0 to "Sun"), prefs.weekStart, { vm.setPrefs(vm.data.prefs.copy(weekStart = it)) })
+    Label("Rest timer")
+    Column {
+        OnboardingSwitch(0, 3, "Rest timer", "Countdown after each set", prefs.restEnabled) { vm.setPrefs(vm.data.prefs.copy(restEnabled = it)) }
+        RestSliders(vm, 1, 3)
+    }
+    Label("Reminder")
+    OnboardingSwitch(0, 1, "Workout reminder", "On days with a scheduled routine, unless you already trained", prefs.workoutReminder) {
+        vm.setPrefs(vm.data.prefs.copy(workoutReminder = it))
+    }
+}
+
+@Composable
+private fun LookStep(vm: FormStore, onDone: () -> Unit) = FormPage(Icons.Rounded.Palette, MaterialShapes.Flower, "Make it yours",
+    "Theme and accent colour. Both are in Settings later.", next = "Start training", onNext = onDone) {
+    Label("Theme")
+    ChoiceGroup(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), vm.themeMode, { vm.updateTheme(mode = it) })
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+        OnboardingSwitch(0, 1, "Wallpaper colors", "Use your phone's Material You palette instead of the accent", vm.dynamicColor) { vm.updateTheme(dynamic = it) }
+    }
+    Label("Accent")
+    AccentPicker(vm)
 }
 
 @Composable
@@ -165,7 +289,7 @@ private fun HealthStep(vm: FormStore, onDone: () -> Unit) {
         // Partial grants are fine: each feature only turns on if its own permissions came back.
         val canImport = importProfile && granted.any { it in HealthSync.profilePermissions }
         val canSync = sync && granted.containsAll(HealthSync.permissions)
-        vm.device.healthImportPending = canImport
+        if (canImport) scope.launch { vm.message = HealthSync.importProfile(vm) } // fills the body sliders on the next page
         vm.device.healthEnabled = canSync
         status = when {
             canImport || canSync -> null
@@ -194,7 +318,10 @@ private fun HealthStep(vm: FormStore, onDone: () -> Unit) {
             if (wanted.isEmpty()) { onDone(); return@BigButton }
             scope.launch {
                 val have = HealthSync.granted(ctx)
-                if (have.containsAll(wanted)) { vm.device.healthImportPending = importProfile; vm.device.healthEnabled = sync; onDone() }
+                if (have.containsAll(wanted)) {
+                    if (importProfile) vm.message = HealthSync.importProfile(vm)
+                    vm.device.healthEnabled = sync; onDone()
+                }
                 else request.launch(wanted)
             }
         })

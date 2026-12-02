@@ -155,6 +155,8 @@ data class Prefs(
     val pillToggles: String = "equipment",
     val tabLabels: Boolean = true,
     val units: Units = Units(),
+    /** Equipment the user doesn't have; its exercises are left out of the library and AI picks. Native-only key. */
+    val hiddenEquipment: List<String> = emptyList(),
 )
 
 /** Everything that lives in the 5 vault files. */

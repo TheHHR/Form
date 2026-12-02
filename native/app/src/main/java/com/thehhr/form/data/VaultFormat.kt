@@ -629,6 +629,7 @@ class VaultFormat(private val catalog: Catalog) {
                     "pill-tags-host" -> prefs["pillTagsHost"] = if (v in hosts) v else "equipment"
                     "pill-toggles" -> prefs["pillToggles"] = if (v in hosts) v else "equipment"
                     "tab-labels" -> prefs["tabLabels"] = truthy(v)
+                    "hidden-equipment" -> prefs["hiddenEquipment"] = v.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
                     "units" -> {
                         val p = v.split(",").map { it.trim().lowercase() }
                         prefs["units"] = Units.normalize(p.getOrNull(0), p.getOrNull(1), p.getOrNull(2))
@@ -692,6 +693,8 @@ class VaultFormat(private val catalog: Catalog) {
         lines += "tab-labels: ${pr.tabLabels}"
         lines += "units: ${pr.units.weight}, ${pr.units.distance}, ${pr.units.height}"
         lines += "pill-toggles: ${pr.pillToggles}"
+        // Only written when set, so a default vault stays byte-identical to the web app's.
+        if (pr.hiddenEquipment.isNotEmpty()) lines += "hidden-equipment: ${pr.hiddenEquipment.joinToString(", ")}"
         lines += listOf("", "## Custom Exercises")
         for (e in d.customExercises) {
             lines += "- name: ${e.name.replace("\n", " ").trim()}"
@@ -752,6 +755,7 @@ class VaultFormat(private val catalog: Catalog) {
             pillToggles = q["pillToggles"] as? String ?: dp.pillToggles,
             tabLabels = q["tabLabels"] as? Boolean ?: dp.tabLabels,
             units = q["units"] as? Units ?: dp.units,
+            hiddenEquipment = (q["hiddenEquipment"] as? List<*>)?.filterIsInstance<String>() ?: dp.hiddenEquipment,
         )
         val nameToId = base.routines.associate { it.name to it.id }
         val schedule = if (cfg.scheduleNames.isEmpty()) emptyMap()

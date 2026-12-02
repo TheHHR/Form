@@ -100,28 +100,26 @@ fun ExerciseImage(exercise: Exercise?, modifier: Modifier = Modifier, animated: 
         }
         return
     }
-    // The exercise stills are drawn on white; the video fades in over the still once its first frame is up,
-    // then the still goes away (it would show through the video's edges).
-    var playing by remember(video) { mutableStateOf(false) }
+    // The exercise stills are drawn on white. The video stays invisible until its first frame is drawn, then covers the
+    // still in one step (a fade, or dropping the still, flashed the white card between the two).
     Box(base.background(androidx.compose.ui.graphics.Color.White)) {
-        if (path.isNotEmpty() && !playing) SubcomposeAsyncImage(
+        if (path.isNotEmpty()) SubcomposeAsyncImage(
             model = assetUri(path),
             contentDescription = exercise?.let { "Demonstration of ${it.name}" },
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize(),
             error = { Box(Modifier, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.FitnessCenter, null) } },
         )
-        if (video != null) androidx.compose.runtime.key(video) { LoopingVideo(video, Modifier.matchParentSize()) { playing = true } }
+        if (video != null) androidx.compose.runtime.key(video) { LoopingVideo(video, Modifier.matchParentSize()) }
     }
 }
 
 /** Muted, looping MP4 from the APK assets on a TextureView (clips to Compose shapes, unlike SurfaceView). Square videos only. */
 @Composable
-private fun LoopingVideo(assetPath: String, modifier: Modifier, onFirstFrame: () -> Unit) {
+private fun LoopingVideo(assetPath: String, modifier: Modifier) {
     var shown by remember { mutableStateOf(false) }
-    val alpha by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "video")
     androidx.compose.ui.viewinterop.AndroidView(
-        modifier = modifier.graphicsLayer { this.alpha = alpha },
+        modifier = modifier.graphicsLayer { alpha = if (shown) 1f else 0f },
         factory = { ctx ->
             android.view.TextureView(ctx).apply {
                 isOpaque = false
@@ -140,7 +138,7 @@ private fun LoopingVideo(assetPath: String, modifier: Modifier, onFirstFrame: ()
                             android.media.MediaPlayer().apply {
                                 ctx.assets.openFd(assetPath).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
                                 setSurface(s); isLooping = true; setVolume(0f, 0f)
-                                setOnInfoListener { _, what, _ -> if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) { shown = true; onFirstFrame() }; false }
+                                setOnInfoListener { _, what, _ -> if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) shown = true; false }
                                 setOnPreparedListener { it.start() }
                                 prepareAsync()
                             }
@@ -225,7 +223,7 @@ fun GroupedItem(
         trailingContent = trailing, colors = colors, content = headline)
 }
 
-/** − value + in one pill. Tap the value to type it. Buttons keep 48 dp touch targets. */
+/** − value + in one pill, label under the number. Tap the number to type in place (like [StepperField]). Buttons keep 48 dp touch targets. */
 @Composable
 fun Stepper(
     label: String,
@@ -235,7 +233,13 @@ fun Stepper(
     onChange: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var typing by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf(num(value)) }
+    LaunchedEffect(value) { if (jsNumber(text) != value) text = num(value) }
+    val focus = LocalFocusManager.current
+    fun commit() {
+        val n = jsNumber(text)
+        if (n.isFinite() && n in range) { if (n != value) onChange(n) } else text = num(value)
+    }
     Row(
         modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
@@ -243,37 +247,22 @@ fun Stepper(
         IconButton(onClick = { onChange((value - step).coerceIn(range)) }, enabled = value > range.start, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Rounded.Remove, "Decrease $label")
         }
-        Column(
-            Modifier.widthIn(min = 52.dp).clickable { typing = true }.semantics(mergeDescendants = true) { contentDescription = "$label ${num(value)}, tap to type" },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(num(value), style = MaterialTheme.typography.titleMediumEmphasized, textAlign = TextAlign.Center)
+        Column(Modifier.weight(1f, fill = false).widthIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicTextField(
+                value = text, onValueChange = { text = it.take(6) }, singleLine = true,
+                textStyle = MaterialTheme.typography.titleMediumEmphasized.merge(TextStyle(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
+                modifier = Modifier.widthIn(min = 52.dp, max = 72.dp).onFocusChanged { if (!it.isFocused) commit() }
+                    .semantics { contentDescription = "$label ${num(value)}" },
+            )
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = { onChange((value + step).coerceIn(range)) }, enabled = value < range.endInclusive, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.Rounded.Add, "Increase $label")
         }
     }
-    if (typing) NumberDialog(label, value, range, { typing = false }) { onChange(it) }
-}
-
-@Composable
-fun NumberDialog(label: String, value: Double, range: ClosedFloatingPointRange<Double>, onDismiss: () -> Unit, onSet: (Double) -> Unit) {
-    var text by remember { mutableStateOf(num(value)) }
-    val n = jsNumber(text)
-    val ok = n.isFinite() && n in range
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(jsTitle(label)) },
-        text = {
-            OutlinedTextField(text, { text = it }, singleLine = true, isError = !ok,
-                supportingText = { Text("${num(range.start)}–${num(range.endInclusive)}") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (ok) { onSet(n); onDismiss() } }))
-        },
-        confirmButton = { TextButton(onClick = { onSet(n); onDismiss() }, enabled = ok) { Text("Set") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 /**

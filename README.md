@@ -46,7 +46,7 @@ Plan your week, then run a guided workout: rest timers, a fullscreen timer you c
 <td width="50%" valign="top">
 
 ### 📚 1,324 exercises
-Animated demos, muscle maps and step-by-step instructions. Filter by body part, muscle, equipment or your own tags. Pills with no matches dim and move aside. Add custom exercises too.
+Animated demos, muscle maps and step-by-step instructions. Filter by body part, muscle, equipment or your own tags; pills with no matches dim and move aside. Hide equipment you don't have (home or body-weight only) and add custom exercises.
 
 </td>
 </tr>

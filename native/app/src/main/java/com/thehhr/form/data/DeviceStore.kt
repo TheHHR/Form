@@ -38,7 +38,7 @@ class DeviceStore(context: Context) {
     var dynamicColor: Boolean
         get() = prefs.getBoolean("dynamic_color", false)
         set(v) = prefs.edit().putBoolean("dynamic_color", v).apply()
-    /** First-run welcome finished (or skipped). */
+    /** First-run welcome finished or skipped, including the setup pages (installs that finished the old welcome count too). */
     var onboarded: Boolean
         get() = prefs.getBoolean("onboarded", false)
         set(v) = prefs.edit().putBoolean("onboarded", v).apply()

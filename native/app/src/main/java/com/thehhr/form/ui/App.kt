@@ -121,7 +121,13 @@ fun FormApp(vm: FormStore) {
                     Status.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
                     Status.NeedsFolder -> OnboardingScreen(vm)
                     is Status.Error -> OnboardingScreen(vm, error = s.message)
-                    Status.Ready -> MainScreen(vm)
+                    Status.Ready -> {
+                        // New users finish the welcome (body, goal, equipment, look) before the tabs.
+                        var setup by remember { mutableStateOf(!vm.device.onboarded) }
+                        Crossfade(setup, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "setup") { open ->
+                            if (open) SetupScreen(vm) { setup = false } else MainScreen(vm)
+                        }
+                    }
                 }
             }
         }
