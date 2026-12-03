@@ -79,8 +79,9 @@ fun WorkoutSummarySheet(vm: FormStore, s: WorkoutSummary) {
     }
     val p = { count.value }
     FormSheet(onDismissRequest = { vm.finished = null }, sheetState = state) {
-        // Scrolls on short screens or with large text, so Done is never cut off.
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Scrolls on short screens or with large text, so Done is never cut off. The scroll clips, so the top padding
+        // leaves room for the badge's spring overshoot (~20%, about 11 dp above it), which was cut off flat.
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // Same green cookie as a finished exercise's badge, larger.
             Box(
                 Modifier.size(104.dp)

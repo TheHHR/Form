@@ -3,12 +3,15 @@ package com.thehhr.form
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -17,7 +20,6 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.appwidget.components.FilledButton
 import androidx.glance.appwidget.components.Scaffold
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -33,6 +35,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.material3.ColorProviders
 import androidx.glance.semantics.contentDescription
@@ -43,6 +46,7 @@ import androidx.glance.text.TextStyle
 import com.thehhr.form.data.DayLog
 import com.thehhr.form.data.Fuel
 import com.thehhr.form.data.WorkoutLogic
+import com.thehhr.form.data.jsNum
 import com.thehhr.form.data.jsRound
 import com.thehhr.form.data.today
 import com.thehhr.form.ui.Accents
@@ -65,12 +69,15 @@ private data class WidgetData(
     val protein: Double, val proteinTarget: Double,
     val water: Double, val waterTarget: Double,
     val weekSessions: Int, val weekSets: Int,
+    /** Sets per day of this week, first day = the week-start preference; [today] indexes it. */
+    val week: List<Int>, val today: Int, val dayLetters: List<String>,
     val routines: List<Pair<String, String>>,
 )
 
-/** Responsive "Today" widget: small = today + calories, medium adds protein and a button, large adds the week and routines. */
+/** Responsive "Today" widget: small = today + calories, medium adds protein and water, large adds the week (and routines when tall). */
 class FormGlance : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(DpSize(120.dp, 120.dp), DpSize(250.dp, 120.dp), DpSize(250.dp, 260.dp)))
+    // Exact: LocalSize is the real size (Responsive reports its bucket), so the ring, bars and line counts can fit it.
+    override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val store = FormStore.get(context)
@@ -99,6 +106,7 @@ class FormGlance : GlanceAppWidget() {
     /** Picker preview (Android 15+): sample numbers, real layout. */
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val sample = WidgetData("blue", false, "Push day", "6 exercises", true, 1240.0, 2100.0, 96.0, 140.0, 1500.0, 2500.0, 3, 54,
+            listOf(18, 0, 21, 0, 15, 0, 0), 4, listOf("M", "T", "W", "T", "F", "S", "S"),
             listOf("a" to "Push day", "b" to "Pull day", "c" to "Legs"))
         provideContent { GlanceTheme { WidgetContent(context, sample) } }
     }
@@ -111,8 +119,10 @@ class FormGlance : GlanceAppWidget() {
         val routine = todaysRoutine()
         val now = LocalDate.now()
         val back = (now.dayOfWeek.value % 7 - d.prefs.weekStart + 7) % 7
-        val weekFrom = now.minusDays(back.toLong()).toString()
+        val from = now.minusDays(back.toLong())
+        val weekFrom = from.toString()
         val week = d.logs.filter { it.date >= weekFrom && it.date <= now.toString() }
+        val days = (0..6).map { from.plusDays(it.toLong()) }
         val title: String; val subtitle: String
         if (w != null) {
             val r = d.routines.firstOrNull { it.id == w.routineId }
@@ -129,10 +139,14 @@ class FormGlance : GlanceAppWidget() {
             kcal = day.meals.sumOf { it.cals }, kcalTarget = t.cals, protein = day.meals.sumOf { it.p }, proteinTarget = t.p,
             water = day.water, waterTarget = t.water,
             weekSessions = week.map { it.date }.distinct().size,
-            weekSets = week.sumOf { if (it.timed) it.intervals ?: 0 else it.sets ?: 0 },
+            weekSets = week.sumOf(::sets),
+            week = days.map { day -> week.filter { it.date == day.toString() }.sumOf(::sets) }, today = back,
+            dayLetters = days.map { it.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()) },
             routines = (d.routines.filter { it.liked }.ifEmpty { d.routines }).filter { it.items.isNotEmpty() }.take(3).map { it.id to it.name },
         )
     }
+
+    private fun sets(l: com.thehhr.form.data.ProgressLog) = if (l.timed) l.intervals ?: 0 else l.sets ?: 0
 }
 
 private fun open(ctx: Context, action: String? = null, routineId: String? = null) = actionStartActivity(
@@ -144,7 +158,8 @@ private fun open(ctx: Context, action: String? = null, routineId: String? = null
 private fun WidgetContent(ctx: Context, d: WidgetData?) {
     val c = GlanceTheme.colors
     val size = LocalSize.current
-    Scaffold(backgroundColor = c.widgetBackground, modifier = GlanceModifier.clickable(open(ctx, MainActivity.ACTION_OPEN_WORKOUT)),
+    // Neutral surface like the app's screens; the accent goes on the ring, bars and the play button.
+    Scaffold(backgroundColor = c.surface, modifier = GlanceModifier.clickable(open(ctx, MainActivity.ACTION_OPEN_WORKOUT)),
         horizontalPadding = 16.dp) {
         if (d == null) {
             Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -152,66 +167,226 @@ private fun WidgetContent(ctx: Context, d: WidgetData?) {
             }
             return@Scaffold
         }
-        Column(GlanceModifier.fillMaxSize().padding(vertical = 14.dp)) {
-            if (size.width < 250.dp) {
-                Today(ctx, d, button = false)
-                Spacer(GlanceModifier.defaultWeight())
-                Meter("kcal", d.kcal, d.kcalTarget)
-            } else {
-                Row(GlanceModifier.fillMaxWidth()) {
-                    Column(GlanceModifier.defaultWeight()) { Today(ctx, d, button = true) }
-                    Spacer(GlanceModifier.width(16.dp))
-                    Column(GlanceModifier.defaultWeight()) {
-                        Meter("kcal", d.kcal, d.kcalTarget)
-                        Spacer(GlanceModifier.height(10.dp))
-                        Meter("g protein", d.protein, d.proteinTarget)
-                        Spacer(GlanceModifier.height(6.dp))
-                        Text("Water ${jsRound(d.water)} / ${jsRound(d.waterTarget)} ml", style = TextStyle(color = c.onSurfaceVariant, fontSize = 12.sp), maxLines = 1)
+        Column(GlanceModifier.fillMaxSize().padding(vertical = 16.dp)) {
+            when {
+                size.width < 250.dp -> {
+                    Workout(ctx, d, titleSize = 17, titleLines = if (size.height < 150.dp) 1 else 2, button = 40.dp, subtitle = size.height >= 170.dp)
+                    Spacer(GlanceModifier.defaultWeight())
+                    Row(GlanceModifier.clickable(open(ctx, MainActivity.ACTION_LOG_FOOD)), verticalAlignment = Alignment.CenterVertically) {
+                        Ring(ctx, d, 44.dp, label = false)
+                        Spacer(GlanceModifier.width(10.dp))
+                        Calories(d)
                     }
                 }
-                if (size.height >= 260.dp) {
-                    Spacer(GlanceModifier.height(14.dp))
-                    Text("This week · ${d.weekSessions} session${if (d.weekSessions == 1) "" else "s"} · ${d.weekSets} sets",
-                        style = TextStyle(color = c.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium))
-                    Spacer(GlanceModifier.height(8.dp))
-                    d.routines.forEach { (id, name) ->
-                        Row(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).background(c.secondaryContainer).cornerRadius(16.dp)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .clickable(open(ctx, if (d.training) MainActivity.ACTION_OPEN_WORKOUT else MainActivity.ACTION_START_ROUTINE, id))
-                            .semantics { contentDescription = if (d.training) "Open workout" else "Start $name" },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(name, GlanceModifier.defaultWeight(), style = TextStyle(color = c.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
-                            Text(if (d.training) "" else "Start", style = TextStyle(color = c.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                        }
+                size.height < 260.dp -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Ring(ctx, d, (size.height - 40.dp).coerceIn(72.dp, 104.dp), label = true,
+                        modifier = GlanceModifier.clickable(open(ctx, MainActivity.ACTION_LOG_FOOD)))
+                    Spacer(GlanceModifier.width(16.dp))
+                    Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                        Workout(ctx, d, titleSize = 18, titleLines = 1, button = 40.dp)
+                        Spacer(GlanceModifier.defaultWeight())
+                        Macros(ctx, d)
                     }
+                }
+                else -> {
+                    Workout(ctx, d, titleSize = 22, titleLines = 2, button = 48.dp)
+                    Spacer(GlanceModifier.height(16.dp))
+                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Ring(ctx, d, 96.dp, label = true, modifier = GlanceModifier.clickable(open(ctx, MainActivity.ACTION_LOG_FOOD)))
+                        Spacer(GlanceModifier.width(16.dp))
+                        Column(GlanceModifier.defaultWeight()) { Macros(ctx, d, stacked = true) }
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    // Bars take what height is left (fixed parts above are about 220 dp), within reason.
+                    Week(d, barMax = (size.height - (if (size.height >= 420.dp) 380.dp else 250.dp)).coerceIn(24.dp, 64.dp))
+                    if (size.height >= 420.dp) Routines(ctx, d)
                 }
             }
         }
     }
 }
 
+/** "Today" / "Training now", the routine and what's next, with a cookie-shaped play (or open) button. */
 @Composable
-private fun Today(ctx: Context, d: WidgetData, button: Boolean) {
+private fun Workout(ctx: Context, d: WidgetData, titleSize: Int, titleLines: Int, button: Dp, subtitle: Boolean = true) {
     val c = GlanceTheme.colors
-    Text(if (d.training) "Training now" else "Today", style = TextStyle(color = c.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-    Text(d.title, style = TextStyle(color = c.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold), maxLines = 2)
-    Text(d.subtitle, style = TextStyle(color = c.onSurfaceVariant, fontSize = 13.sp), maxLines = 1)
-    if (button && (d.training || d.canStart)) {
-        Spacer(GlanceModifier.height(10.dp))
-        FilledButton(if (d.training) "Open" else "Start", onClick = open(ctx, if (d.training) MainActivity.ACTION_OPEN_WORKOUT else MainActivity.ACTION_START_TODAY))
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Column(GlanceModifier.defaultWeight()) {
+            Text(if (d.training) "Training now" else "Today", style = TextStyle(color = c.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+            Text(d.title, style = TextStyle(color = c.onSurface, fontSize = titleSize.sp, fontWeight = FontWeight.Bold), maxLines = titleLines)
+            if (subtitle) Text(d.subtitle, style = TextStyle(color = c.onSurfaceVariant, fontSize = 13.sp), maxLines = 1)
+        }
+        if (d.training || d.canStart) {
+            Spacer(GlanceModifier.width(8.dp))
+            val label = if (d.training) "Open workout" else "Start ${d.title}"
+            Box(GlanceModifier.size(button).clickable(open(ctx, if (d.training) MainActivity.ACTION_OPEN_WORKOUT else MainActivity.ACTION_START_TODAY))
+                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                Image(ImageProvider(Art.cookie(ctx, button)), null, GlanceModifier.size(button), colorFilter = ColorFilter.tint(c.primary))
+                Image(ImageProvider(if (d.training) R.drawable.ic_widget_timer else R.drawable.ic_widget_play), null,
+                    GlanceModifier.size(button * 0.5f), colorFilter = ColorFilter.tint(c.onPrimary))
+            }
+        }
     }
 }
 
+/** Calories as a wavy ring (red once over target), optionally with what's left in the middle. */
 @Composable
-private fun Meter(unit: String, value: Double, target: Double) {
+private fun Ring(ctx: Context, d: WidgetData, size: Dp, label: Boolean, modifier: GlanceModifier = GlanceModifier) {
     val c = GlanceTheme.colors
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text("${jsRound(value)}", style = TextStyle(color = c.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold))
-        Text(" / ${jsRound(target)} $unit", style = TextStyle(color = c.onSurfaceVariant, fontSize = 12.sp))
+    val over = d.kcal > d.kcalTarget
+    val left = jsRound(kotlin.math.abs(d.kcalTarget - d.kcal))
+    Box(modifier.size(size).semantics { contentDescription = "${left} kcal ${if (over) "over" else "left"}. Log food" }, contentAlignment = Alignment.Center) {
+        Image(ImageProvider(Art.ring(ctx, size, (d.kcal / d.kcalTarget.coerceAtLeast(1.0)).toFloat())), null, GlanceModifier.size(size),
+            colorFilter = ColorFilter.tint(if (over) c.error else c.primary))
+        if (label) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("%,d".format(left), style = TextStyle(color = c.onSurface, fontSize = (if (size < 88.dp) 16 else 20).sp, fontWeight = FontWeight.Bold))
+            Text(if (over) "kcal over" else "kcal left", style = TextStyle(color = if (over) c.error else c.onSurfaceVariant, fontSize = 11.sp))
+        }
     }
-    Spacer(GlanceModifier.height(4.dp))
-    LinearProgressIndicator((value / target.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f), GlanceModifier.fillMaxWidth().height(8.dp).cornerRadius(4.dp),
-        color = c.primary, backgroundColor = c.secondaryContainer)
+}
+
+/** Small widget: the number beside the ring. */
+@Composable
+private fun Calories(d: WidgetData) {
+    val c = GlanceTheme.colors
+    val over = d.kcal > d.kcalTarget
+    Column {
+        Text("%,d".format(jsRound(kotlin.math.abs(d.kcalTarget - d.kcal))), style = TextStyle(color = c.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold))
+        Text(if (over) "kcal over" else "kcal left", style = TextStyle(color = if (over) c.error else c.onSurfaceVariant, fontSize = 11.sp))
+    }
+}
+
+/** Protein and water bars, side by side or stacked; tapping opens Log food. */
+@Composable
+private fun Macros(ctx: Context, d: WidgetData, stacked: Boolean = false) {
+    val protein = @Composable { m: GlanceModifier -> Meter("Protein", "${jsRound(d.protein)}", " / ${jsRound(d.proteinTarget)} g", d.protein / d.proteinTarget.coerceAtLeast(1.0), m) }
+    val water = @Composable { m: GlanceModifier -> Meter("Water", liters(d.water), " / ${liters(d.waterTarget)} L", d.water / d.waterTarget.coerceAtLeast(1.0), m) }
+    if (stacked) Column(GlanceModifier.fillMaxWidth().clickable(open(ctx, MainActivity.ACTION_LOG_FOOD))) {
+        protein(GlanceModifier.fillMaxWidth()); Spacer(GlanceModifier.height(12.dp)); water(GlanceModifier.fillMaxWidth())
+    } else Row(GlanceModifier.fillMaxWidth().clickable(open(ctx, MainActivity.ACTION_LOG_FOOD))) {
+        protein(GlanceModifier.defaultWeight()); Spacer(GlanceModifier.width(12.dp)); water(GlanceModifier.defaultWeight())
+    }
+}
+
+private fun liters(ml: Double) = jsNum(jsRound(ml / 100) / 10.0)
+
+@Composable
+private fun Meter(label: String, value: String, rest: String, fraction: Double, modifier: GlanceModifier) {
+    val c = GlanceTheme.colors
+    Column(modifier) {
+        Text(label, style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(value, style = TextStyle(color = c.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(rest, style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1)
+        }
+        Spacer(GlanceModifier.height(6.dp))
+        LinearProgressIndicator(fraction.toFloat().coerceIn(0f, 1f), GlanceModifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
+            color = c.primary, backgroundColor = c.secondaryContainer)
+    }
+}
+
+/** This week's sets per day as pill bars; today's day letter in the accent. */
+@Composable
+private fun Week(d: WidgetData, barMax: Dp) {
+    val c = GlanceTheme.colors
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Text("This week", GlanceModifier.defaultWeight(), style = TextStyle(color = c.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium))
+        Text("${d.weekSessions} session${if (d.weekSessions == 1) "" else "s"} · ${d.weekSets} sets", style = TextStyle(color = c.onSurfaceVariant, fontSize = 12.sp))
+    }
+    Spacer(GlanceModifier.height(8.dp))
+    val top = d.week.maxOrNull()?.coerceAtLeast(1) ?: 1
+    Row(GlanceModifier.fillMaxWidth()) {
+        d.week.forEachIndexed { i, n ->
+            Column(GlanceModifier.defaultWeight().height(barMax + 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.Bottom) {
+                val h = if (n == 0) 6.dp else (barMax * (n / top.toFloat())).coerceAtLeast(10.dp)
+                Box(GlanceModifier.width(12.dp).height(h).cornerRadius(6.dp).background(if (n == 0) c.secondaryContainer else c.primary)) {}
+                Spacer(GlanceModifier.height(4.dp))
+                Text(d.dayLetters[i], style = TextStyle(color = if (i == d.today) c.primary else c.onSurfaceVariant, fontSize = 11.sp,
+                    fontWeight = if (i == d.today) FontWeight.Bold else FontWeight.Normal))
+            }
+        }
+    }
+}
+
+/** Tall widget: quick-start rows for liked routines. */
+@Composable
+private fun Routines(ctx: Context, d: WidgetData) {
+    val c = GlanceTheme.colors
+    Spacer(GlanceModifier.height(12.dp))
+    d.routines.forEach { (id, name) ->
+        Row(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).background(c.surfaceVariant).cornerRadius(16.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .clickable(open(ctx, if (d.training) MainActivity.ACTION_OPEN_WORKOUT else MainActivity.ACTION_START_ROUTINE, id))
+            .semantics { contentDescription = if (d.training) "Open workout" else "Start $name" },
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(name, GlanceModifier.defaultWeight(), style = TextStyle(color = c.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+            if (!d.training) Image(ImageProvider(R.drawable.ic_widget_play), null, GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(c.primary))
+        }
+    }
+}
+
+/**
+ * Shapes Glance can't draw: white alpha-only bitmaps the widget tints with theme colours, so they follow light/dark like
+ * everything else. Alpha-only keeps them small (RemoteViews carry every bitmap of every size bucket through one binder call).
+ */
+private object Art {
+    private fun canvas(ctx: Context, size: Dp): Pair<android.graphics.Bitmap, android.graphics.Canvas> {
+        val px = (size.value * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ALPHA_8)
+        return bmp to android.graphics.Canvas(bmp)
+    }
+
+    /** Closed wavy circle: radius [r] plus [amp] × cos([lobes]·θ) around ([cx], [cx]), over [sweep] degrees from 12 o'clock. */
+    private fun wave(cx: Float, r: Float, amp: Float, lobes: Int, sweep: Float = 360f) = android.graphics.Path().apply {
+        val steps = (sweep * 2).toInt().coerceAtLeast(2)
+        for (i in 0..steps) {
+            val deg = -90f + sweep * i / steps
+            val rad = Math.toRadians(deg.toDouble())
+            val rr = r + amp * kotlin.math.cos(lobes * (rad + Math.PI / 2)).toFloat()
+            val x = cx + rr * kotlin.math.cos(rad).toFloat(); val y = cx + rr * kotlin.math.sin(rad).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        if (sweep >= 360f) close()
+    }
+
+    /** The app's play-button cookie (9 soft lobes), filled. */
+    fun cookie(ctx: Context, size: Dp): android.graphics.Bitmap {
+        val (bmp, cv) = canvas(ctx, size)
+        val h = bmp.width / 2f
+        cv.drawPath(wave(h, h * 0.92f, h * 0.07f, 9), android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG))
+        return bmp
+    }
+
+    /** M3 Expressive progress ring: wavy indicator from 12 o'clock, then a gap and the flat, faint track. */
+    fun ring(ctx: Context, size: Dp, progress: Float): android.graphics.Bitmap {
+        val (bmp, cv) = canvas(ctx, size)
+        val s = bmp.width.toFloat()
+        val stroke = s * 0.07f
+        val amp = s * 0.018f
+        val r = s / 2 - stroke / 2 - amp
+        val p = progress.coerceIn(0f, 1f)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE; strokeWidth = stroke; strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        val sweep = 360f * p
+        // Gap between indicator and track: the round caps plus a little air, in degrees at this radius.
+        val gap = Math.toDegrees(((stroke + s * 0.03f) / r).toDouble()).toFloat()
+        if (p < 1f) {
+            paint.alpha = 64
+            val oval = android.graphics.RectF(s / 2 - r, s / 2 - r, s / 2 + r, s / 2 + r)
+            if (p == 0f) cv.drawOval(oval, paint)
+            else if (360f - sweep > 2 * gap) cv.drawArc(oval, -90f + sweep + gap, 360f - sweep - 2 * gap, false, paint)
+        }
+        if (p > 0f) {
+            paint.alpha = 255
+            // Gentle waves: a wavelength of ~30% of the diameter (about 9 around the ring); tighter read as a gear at widget size.
+            val lobes = (2 * Math.PI * r / (s * 0.3f)).toInt().coerceAtLeast(6)
+            cv.drawPath(wave(s / 2, r, amp, lobes, sweep), paint)
+        }
+        return bmp
+    }
 }
 
 /** Keeps the receiver class name and provider XML of the old RemoteViews widget, so placed widgets keep working. */
