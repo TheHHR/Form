@@ -268,4 +268,33 @@ object WorkoutLogic {
     }
 
     fun clampWeight(v: Double) = min(Limits.WEIGHT, max(0.0, v))
+
+    /** One session of a day's training. [start]/[end] (ms) are null for sets logged outside a live workout. */
+    data class DaySession(val name: String, val minutes: Int, val sets: Int, val kcal: Double, val start: Long?, val end: Long?)
+
+    /**
+     * Net MET of lifting: the Compendium puts resistance training at 3.5 (moderate) to 6 (vigorous); 5 minus the 1 MET
+     * of resting burn that the calorie target already holds.
+     */
+    private const val LIFT_NET_MET = 4.0
+
+    /**
+     * The day's training grouped by session, for the Fuel activity card. Logs don't keep the routine, so the name is the
+     * routine sharing most of the exercises (at least half), else "Workout". A live session runs from its token (start
+     * time) to its last logged set; sets logged by hand count 2 min each.
+     */
+    fun daySessions(data: VaultData, date: String, kg: Double): List<DaySession> =
+        data.logs.filter { it.date == date }.groupBy { it.sessionId }.map { (session, logs) ->
+            val ids = logs.map { it.exerciseId }.toSet()
+            fun overlap(r: Routine) = r.items.count { it.exerciseId in ids }
+            val routine = data.routines.maxByOrNull(::overlap)?.takeIf { overlap(it) * 2 >= ids.size }
+            val sets = logs.sumOf { if (it.timed) it.intervals ?: 0 else it.sets ?: 0 }
+            val start = session?.toLongOrNull()
+            val end = start?.let { logs.maxOf { l -> l.createdAt } }
+            val span = if (start != null && end != null) end - start else -1
+            // shortcut: pauses count as training time (not stored per session); fine for an estimate.
+            val minutes = if (span in 60_000..4 * 3_600_000) (span / 60_000).toInt() else (sets * 2).coerceAtLeast(1)
+            DaySession(routine?.name ?: "Workout", minutes, sets, LIFT_NET_MET * kg * minutes / 60.0,
+                start?.takeIf { span >= 0 }, end?.takeIf { span >= 0 })
+        }.sortedBy { it.start ?: Long.MAX_VALUE }
 }

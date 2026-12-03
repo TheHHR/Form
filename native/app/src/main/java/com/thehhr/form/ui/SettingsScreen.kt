@@ -278,7 +278,7 @@ private fun HealthSettings(vm: FormStore) {
         activity = ok; vm.device.healthActivity = ok
         if (!ok) vm.message = "Health Connect access not granted"
     }
-    SwitchItem(1, 3, "Steps and active calories", "Show the day's activity on Fuel", activity) { on ->
+    SwitchItem(1, 3, "Activity on Fuel", "Steps, active calories and the day's workouts", activity) { on ->
         if (!on) { activity = false; vm.device.healthActivity = false }
         else scope.launch {
             if (HealthSync.granted(ctx).containsAll(HealthSync.activityPermissions)) { activity = true; vm.device.healthActivity = true }

@@ -48,8 +48,11 @@ object HealthSync {
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
     )
 
-    /** A null field means no data, or no permission for it (Samsung Health may share steps but not active calories). */
-    data class Activity(val steps: Long?, val activeKcal: Double?)
+    /**
+     * A null field means no data, or no permission for it (Samsung Health may share steps but not active calories).
+     * [during] is the active calories inside each workout window, keyed by the window's start (ms).
+     */
+    data class Activity(val steps: Long?, val activeKcal: Double?, val during: Map<Long, Double> = emptyMap())
 
     fun available(ctx: Context) = HealthConnectClient.getSdkStatus(ctx) == HealthConnectClient.SDK_AVAILABLE
     fun permissionContract() = PermissionController.createRequestPermissionResultContract()
@@ -103,8 +106,11 @@ object HealthSync {
         c.deleteRecords(NutritionRecord::class, recordIdsList = emptyList(), clientRecordIdsList = listOf("form-meal-$id"))
     }
 
-    /** Steps and active calories on [date], merged across apps by Health Connect; null if nothing is readable. */
-    suspend fun activity(ctx: Context, date: LocalDate): Activity? = withContext(Dispatchers.IO) {
+    /**
+     * Steps and active calories on [date], merged across apps by Health Connect, plus the active calories inside each
+     * of [workouts] (start to end, ms) so a watch's workout burn isn't counted twice; null if nothing is readable.
+     */
+    suspend fun activity(ctx: Context, date: LocalDate, workouts: List<Pair<Long, Long>> = emptyList()): Activity? = withContext(Dispatchers.IO) {
         val granted = granted(ctx)
         val metrics = buildSet {
             if (HealthPermission.getReadPermission(StepsRecord::class) in granted) add(StepsRecord.COUNT_TOTAL)
@@ -112,8 +118,13 @@ object HealthSync {
         }
         if (metrics.isEmpty()) return@withContext null
         runCatching {
-            val r = client(ctx).aggregate(AggregateRequest(metrics, TimeRangeFilter.between(date.atStartOfDay(), date.plusDays(1).atStartOfDay())))
-            Activity(r[StepsRecord.COUNT_TOTAL], r[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories)
+            val c = client(ctx)
+            val kcal = ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL
+            val r = c.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(date.atStartOfDay(), date.plusDays(1).atStartOfDay())))
+            val during = if (kcal !in metrics) emptyMap() else workouts.filter { (s, e) -> e > s }.mapNotNull { (s, e) ->
+                c.aggregate(AggregateRequest(setOf(kcal), TimeRangeFilter.between(Instant.ofEpochMilli(s), Instant.ofEpochMilli(e))))[kcal]?.inKilocalories?.let { s to it }
+            }.toMap()
+            Activity(r[StepsRecord.COUNT_TOTAL], r[kcal]?.inKilocalories, during)
         }.getOrNull()
     }
 

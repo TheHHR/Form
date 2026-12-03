@@ -86,6 +86,8 @@ import com.thehhr.form.data.jsNum
 import com.thehhr.form.data.jsNumber
 import com.thehhr.form.data.jsRound
 import com.thehhr.form.HealthSync
+import com.thehhr.form.data.WorkoutLogic
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.ui.semantics.semantics
 import java.time.LocalDate
@@ -150,7 +152,7 @@ private fun FuelDay(vm: FormStore, date: String, onDate: (String) -> Unit, onLog
                 Macro("Fat", f, targets.f, FormColors.Fats, Modifier.weight(1f))
             }
         }
-        if (vm.device.healthActivity) item { ActivityCard(date) }
+        if (vm.device.healthActivity) item { ActivityCard(vm, date) }
         item {
             Card(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -318,30 +320,65 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
     }
 }
 
-/** The day's steps and active calories from Health Connect (phone, watch, Samsung Health…); hidden when there's nothing. */
+/**
+ * The day's burn: Health Connect active calories (phone, watch, Samsung Health…) plus an estimate for each Form
+ * workout that day, with steps. A watch's burn inside a workout replaces the estimate when higher, never adds to it.
+ */
 @Composable
-private fun ActivityCard(date: String) {
+private fun ActivityCard(vm: FormStore, date: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var activity by remember(date) { mutableStateOf<HealthSync.Activity?>(null) }
+    val profile = vm.data.profile
+    val kg = if (vm.data.prefs.units.weight == "lb") profile.currentWeight / Fuel.LB_PER_KG else profile.currentWeight
+    val sessions = remember(vm.data.logs, vm.data.routines, date, kg) { WorkoutLogic.daySessions(vm.data, date, kg) }
+    val windows = sessions.mapNotNull { s -> s.start?.let { it to s.end!! } }
+    // Not keyed by date: the card stays put while the next day loads, and its numbers roll like the rest of the page.
+    var hc by remember { mutableStateOf<HealthSync.Activity?>(null) }
     // Re-read on every return to the app: steps keep counting while Form is in the background.
-    androidx.lifecycle.compose.LifecycleResumeEffect(date) {
-        val job = scope.launch { activity = HealthSync.activity(ctx, LocalDate.parse(date)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(date, windows) {
+        val job = scope.launch { hc = HealthSync.activity(ctx, LocalDate.parse(date), windows) ?: HealthSync.Activity(null, null) }
         onPauseOrDispose { job.cancel() }
     }
-    val a = activity ?: return
-    val parts = listOfNotNull(a.steps?.let { "%,d steps".format(it) }, a.activeKcal?.let { "${jsRound(it)} kcal burned" })
-    if (parts.isEmpty()) return
+    val during = hc?.during.orEmpty()
+    val burns = sessions.map { s -> maxOf(s.kcal, s.start?.let { during[it] } ?: 0.0) }
+    val total = ((hc?.activeKcal ?: 0.0) - sessions.sumOf { s -> s.start?.let { during[it] } ?: 0.0 }).coerceAtLeast(0.0) + burns.sum()
+    val steps = hc?.steps
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                Text("Activity", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
-                Text(parts.joinToString(" · "), style = MaterialTheme.typography.titleMediumEmphasized)
+        Column(Modifier.padding(16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Activity", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        RollingText("${jsRound(total)}", total, style = MaterialTheme.typography.titleMediumEmphasized)
+                        Text(" kcal burned", style = MaterialTheme.typography.titleMediumEmphasized)
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            sessions.forEachIndexed { i, s ->
+                val estimate = (s.start?.let { during[it] } ?: 0.0) < s.kcal
+                Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie6Sided.toShape()).background(MaterialTheme.colorScheme.tertiaryContainer),
+                        contentAlignment = Alignment.Center) { Icon(Icons.Rounded.FitnessCenter, null, tint = MaterialTheme.colorScheme.onTertiaryContainer) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text("${minutes(s.minutes)} · ${s.sets} ${if (s.sets == 1) "set" else "sets"}",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // "~" marks Form's estimate; a watch's measured burn shows bare.
+                    Text("${if (estimate) "~" else ""}${jsRound(burns[i])} kcal", style = MaterialTheme.typography.titleSmallEmphasized)
+                }
             }
         }
     }
 }
+
+private fun minutes(m: Int) = if (m < 60) "$m min" else "${m / 60} h ${m % 60} min"
