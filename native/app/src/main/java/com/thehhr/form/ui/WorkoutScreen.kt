@@ -409,6 +409,8 @@ private fun WorkoutBar(vm: FormStore, w: ActiveWorkout, now: Long, modifier: Mod
     androidx.compose.material3.HorizontalFloatingToolbar(
         expanded = true, modifier = modifier,
         colors = androidx.compose.material3.FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+        // The toolbar is 72 dp tall, so the 48 dp clock pill has 12 dp above and below; match that on its right.
+        contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
     ) {
         run {
             IconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "Add exercise") }
@@ -421,7 +423,7 @@ private fun WorkoutBar(vm: FormStore, w: ActiveWorkout, now: Long, modifier: Mod
                 color = if (clock.counting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = if (clock.counting) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 // Fixed width: the bar must not resize as the clock text changes.
-                modifier = Modifier.padding(start = 4.dp).width(112.dp).heightIn(min = 44.dp)
+                modifier = Modifier.padding(start = 4.dp).width(112.dp).height(48.dp)
                     .semantics { contentDescription = "${clock.label} ${clock.time}. Open fullscreen timer" },
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
