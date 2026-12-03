@@ -271,10 +271,10 @@ private fun StatValue(value: String, label: String, modifier: Modifier) {
     }
 }
 
-private fun compact(v: Double) = if (v >= 10_000) "${jsRound(v / 100) / 10.0}k".replace(".0k", "k") else "${jsRound(v)}"
+fun compact(v: Double) = if (v >= 10_000) "${jsRound(v / 100) / 10.0}k".replace(".0k", "k") else "${jsRound(v)}"
 
 /** Sets in a log: intervals for timed logs. */
-private fun setCount(l: ProgressLog) = if (l.timed) l.intervals ?: 0 else l.sets ?: 0
+fun setCount(l: ProgressLog) = if (l.timed) l.intervals ?: 0 else l.sets ?: 0
 
 /**
  * Tappable pill bars (no track) with a right-hand scale. The selected column turns the complement colour with a

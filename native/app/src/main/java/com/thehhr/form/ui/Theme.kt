@@ -51,6 +51,7 @@ object FormColors {
     val Carbs: Color @Composable get() = if (LocalDarkTheme.current) Color(0xFFA8C7FA) else Color(0xFF2F5DA8)
     val Fats: Color @Composable get() = if (LocalDarkTheme.current) Color(0xFFFFB951) else Color(0xFF8A5300)
     val Positive: Color @Composable get() = if (LocalDarkTheme.current) Color(0xFF87D99A) else Color(0xFF1E6E35)
+    val Volume: Color @Composable get() = if (LocalDarkTheme.current) Color(0xFFF5A8EC) else Color(0xFF8B2F82)
 }
 
 private fun grotesk(weight: Int) = Font(R.font.space_grotesk, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))

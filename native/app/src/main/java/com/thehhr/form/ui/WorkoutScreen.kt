@@ -97,6 +97,7 @@ fun WorkoutTab(vm: FormStore, nav: Nav) {
         val cur = vm.workout
         if (idle || cur == null) StartWorkout(vm, nav) else ActiveWorkoutView(vm, nav, cur)
     }
+    vm.finished?.let { WorkoutSummarySheet(vm, it) }
 }
 
 @Composable
@@ -218,9 +219,14 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
         WorkoutBar(vm, w, { now }, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
             onAdd = { nav.push(Route.Library(Pick.Extra)) }, onFinish = { finishing = true }, onTimer = { timerOpen = true })
     }
+    // Logged sets open the finished-workout screen; a session with none just ends.
+    fun finish() {
+        val summary = vm.finishWorkout()
+        if (summary != null && summary.logs.isNotEmpty()) vm.finished = summary else vm.message = "Workout ended. No sets were logged."
+    }
     if (timerOpen) FullscreenTimer(vm, nav, w, { now }, target, onClose = { timerOpen = false }) {
         timerOpen = false
-        vm.finishWorkout()?.let { (d, t) -> vm.message = "Workout complete $d/$t · ${fmtTime(w.elapsedMs())}" }
+        finish()
     }
 
     if (finishing) AlertDialog(
@@ -231,7 +237,7 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
         confirmButton = {
             TextButton(onClick = {
                 finishing = false
-                vm.finishWorkout()?.let { (d, t) -> vm.message = "Workout complete $d/$t · ${fmtTime(w.elapsedMs())}" }
+                finish()
             }) { Text("Finish") }
         },
         dismissButton = {

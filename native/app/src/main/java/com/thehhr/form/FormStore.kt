@@ -15,6 +15,7 @@ import com.thehhr.form.data.Meal
 import com.thehhr.form.data.MealEntry
 import com.thehhr.form.data.Prefs
 import com.thehhr.form.data.Profile
+import com.thehhr.form.data.WorkoutSummary
 import com.thehhr.form.data.ProgressLog
 import com.thehhr.form.data.Rest
 import com.thehhr.form.data.Routine
@@ -72,6 +73,8 @@ class FormStore private constructor(val app: Application) {
     // Restored straight away so rest +30s / skip from the notification work before the vault loads.
     var workout by mutableStateOf(device.loadWorkout()?.takeIf { System.currentTimeMillis() - it.startedAt < 18 * 3600_000L }); private set
     var message by mutableStateOf<String?>(null)
+    /** The finished-workout screen; set by the Finish buttons, cleared by Done or back. */
+    var finished by mutableStateOf<WorkoutSummary?>(null)
     /** Where an outside entry point (notification, shortcut, tile, widget) wants the UI to go: a tab name, or "library". */
     var pendingDestination by mutableStateOf<String?>(null)
     /** Pushed screens above the tabs. Lives with the store (not the composition) so recreation keeps them. */
@@ -483,6 +486,7 @@ class FormStore private constructor(val app: Application) {
 
     fun startWorkout(routine: Routine) {
         if (workout != null || routine.items.isEmpty()) return
+        finished = null // a summary left open (app sent elsewhere by a shortcut) must not pop up over the new workout
         val w = WorkoutLogic.start(routine, data.logs)
         // 10-minute warm-up countdown, as in the web app
         putWorkout(w.copy(rest = Rest(System.currentTimeMillis() + 600_000, 600, "sets", routine.items.first().exerciseId, warmup = true)))
@@ -654,19 +658,18 @@ class FormStore private constructor(val app: Application) {
         if (rest.type == "set" && rest.pausedRemaining == null && rest.endsAt <= System.currentTimeMillis()) completeSetTimer(rest.endsAt)
     }
 
-    fun finishWorkout(): Pair<Int, Int>? {
+    /** Ends the workout, keeping its checked sets. Returns what it saved (null when its routine is gone). */
+    fun finishWorkout(): WorkoutSummary? {
         val w = workout ?: return null
         val r = routineOf(w)
-        var done = 0; var total = 0
-        if (r != null) {
+        val summary = r?.let { WorkoutLogic.summary(w, it) }
+        if (r != null && summary != null) {
             val items = WorkoutLogic.entries(w, r).map { it.item }.filter { it.exerciseId !in w.skipped }
-            total = items.size
-            done = items.count { w.complete(it.exerciseId) }
             update(VaultFile.TrainingLogs) { d -> d.copy(logs = items.fold(d.logs) { acc, item -> WorkoutLogic.syncLog(acc, w, item) }) }
-            if (done > 0) { HealthSync.writeWorkout(this, w, System.currentTimeMillis()); Haptics.workoutDone(app) }
+            if (summary.done > 0) { HealthSync.writeWorkout(this, w, System.currentTimeMillis()); Haptics.workoutDone(app) }
         }
         putWorkout(null)
-        return done to total
+        return summary
     }
 
     /** Shortcut / reminder action. */

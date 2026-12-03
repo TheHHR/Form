@@ -486,10 +486,15 @@ val LocalInSheet = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** The app's one bottom sheet: always fully expanded, same colours, motion and drag handle everywhere. */
 @Composable
-fun FormSheet(onDismissRequest: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+fun FormSheet(
+    onDismissRequest: () -> Unit,
+    /** Pass one to slide the sheet away from a button (hide(), then dismiss). */
+    sheetState: androidx.compose.material3.SheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) { androidx.compose.runtime.CompositionLocalProvider(LocalInSheet provides true) { content() } }
 }

@@ -52,6 +52,9 @@ data class ActiveWorkout(
     fun complete(id: String) = rows(id).let { it.isNotEmpty() && it.all(SetRow::done) }
 }
 
+/** A finished session as the summary screen shows it: frozen time, exercises done of all, and the logs it saved. */
+data class WorkoutSummary(val name: String, val elapsedMs: Long, val done: Int, val total: Int, val logs: List<ProgressLog>)
+
 /** Pure workout rules, ported from www/app.js (awSessionEntries, seedAwSets, syncAwLog, awRestDecision...). */
 object WorkoutLogic {
     /**
@@ -186,6 +189,13 @@ object WorkoutLogic {
             id = id, exerciseId = item.exerciseId, date = s.date, sets = checked.size, reps = reps.first(),
             weight = tracked.lastOrNull(), setReps = reps, setWeights = weights, createdAt = now, sessionId = s.token,
         )
+    }
+
+    /** What [s] saves when finished: the same logs [syncLog] writes for its non-skipped exercises, so the numbers match Progress. */
+    fun summary(s: ActiveWorkout, routine: Routine, now: Long = System.currentTimeMillis()): WorkoutSummary {
+        val items = entries(s, routine).map { it.item }.filter { it.exerciseId !in s.skipped }
+        val logs = items.fold(emptyList<ProgressLog>()) { acc, item -> syncLog(acc, s, item) }
+        return WorkoutSummary(s.routineName, s.elapsedMs(now), items.count { s.complete(it.exerciseId) }, items.size, logs)
     }
 
     /** Removes every log this session wrote (discard). */
