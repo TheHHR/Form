@@ -124,8 +124,21 @@ class FormStore private constructor(val app: Application) {
         }
     }
 
-    /** Everything outside the app UI that mirrors state: ongoing workout notification + rest alarm, home widget. */
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var syncQueued = false
+
+    /**
+     * Everything outside the app UI that mirrors state: ongoing workout notification + rest alarm, home widget.
+     * One store action can change state several times (logging a set: the set, the training log, the rest), so the
+     * sync is queued once and runs after the action, not after every step (it rebuilt the notification 3× per set).
+     */
     private fun syncOutside() {
+        if (syncQueued) return
+        syncQueued = true
+        mainHandler.post { syncQueued = false; syncOutsideNow() }
+    }
+
+    private fun syncOutsideNow() {
         RestNotifier.sync(app, this)
         FormWidget.updateAll(app)
         // One reminder switch everywhere: config.md's workout-reminder (shared with the web app) drives it; the device

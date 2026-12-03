@@ -171,6 +171,8 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
 
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    // 4 ticks a second keep countdowns on time (rests don't start on a whole second). Children get `{ now }` and read it
+    // themselves, so a tick redraws only the clocks, not this whole screen with every card (it did, even under the fullscreen timer).
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(250) } }
     RestCue(vm, w)
 
@@ -209,14 +211,14 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
                         else if (w.complete(id)) peek = if (peek == id) null else id
                         else { peek = null; if (!isTarget || w.jumpTo == id) vm.jumpTo(id) }
                     },
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem(), covered = timerOpen,
                 )
             }
         }
-        WorkoutBar(vm, w, now, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+        WorkoutBar(vm, w, { now }, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
             onAdd = { nav.push(Route.Library(Pick.Extra)) }, onFinish = { finishing = true }, onTimer = { timerOpen = true })
     }
-    if (timerOpen) FullscreenTimer(vm, nav, w, now, target, onClose = { timerOpen = false }) {
+    if (timerOpen) FullscreenTimer(vm, nav, w, { now }, target, onClose = { timerOpen = false }) {
         timerOpen = false
         vm.finishWorkout()?.let { (d, t) -> vm.message = "Workout complete $d/$t · ${fmtTime(w.elapsedMs())}" }
     }
@@ -263,7 +265,7 @@ private fun RestCue(vm: FormStore, w: ActiveWorkout) {
 @Composable
 private fun ExerciseCard(
     vm: FormStore, nav: Nav, w: ActiveWorkout, item: RoutineItem, added: Boolean,
-    open: Boolean, isTarget: Boolean, onToggleOpen: () -> Unit, modifier: Modifier = Modifier,
+    open: Boolean, isTarget: Boolean, onToggleOpen: () -> Unit, modifier: Modifier = Modifier, covered: Boolean = false,
 ) {
     val id = item.exerciseId
     val ex = vm.exercise(id)
@@ -281,7 +283,8 @@ private fun ExerciseCard(
         // Skipped exercises shrink to one dimmed line (tap it, or Restore, to bring it back).
         Row(Modifier.clickable(onClick = onToggleOpen).padding(horizontal = 12.dp, vertical = if (skipped) 6.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            ExerciseImage(ex, size = if (skipped) 40.dp else 56.dp, animated = open && !skipped,
+            // No video while the fullscreen timer covers the list: it decoded and redrew behind it on every frame.
+            ExerciseImage(ex, size = if (skipped) 40.dp else 56.dp, animated = open && !skipped && !covered,
                 modifier = Modifier.alpha(if (skipped) 0.5f else 1f))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -403,8 +406,8 @@ private fun clockOf(w: ActiveWorkout, now: Long): Clock {
 
 /** Active-workout bar: add · pause · finish, then the clock. Tap the clock for the fullscreen timer. */
 @Composable
-private fun WorkoutBar(vm: FormStore, w: ActiveWorkout, now: Long, modifier: Modifier, onAdd: () -> Unit, onFinish: () -> Unit, onTimer: () -> Unit) {
-    val clock = clockOf(w, now)
+private fun WorkoutBar(vm: FormStore, w: ActiveWorkout, now: () -> Long, modifier: Modifier, onAdd: () -> Unit, onFinish: () -> Unit, onTimer: () -> Unit) {
+    val clock = clockOf(w, now())
     // M3 Expressive floating toolbar (vibrant: primary container). It stays out; the clock in it must always show.
     androidx.compose.material3.HorizontalFloatingToolbar(
         expanded = true, modifier = modifier,
@@ -442,8 +445,8 @@ private fun WorkoutBar(vm: FormStore, w: ActiveWorkout, now: Long, modifier: Mod
 
 /** Fullscreen rest / set timer: one big squiggly clock (tap it for the action that matters now), the set you're on, and its controls. */
 @Composable
-private fun FullscreenTimer(vm: FormStore, nav: Nav, w: ActiveWorkout, now: Long, target: RoutineItem?, onClose: () -> Unit, onFinish: () -> Unit) {
-    val clock = clockOf(w, now)
+private fun FullscreenTimer(vm: FormStore, nav: Nav, w: ActiveWorkout, now: () -> Long, target: RoutineItem?, onClose: () -> Unit, onFinish: () -> Unit) {
+    val clock = clockOf(w, now())
     val view = LocalView.current
     val units = vm.data.prefs.units
     val targetId = target?.exerciseId
