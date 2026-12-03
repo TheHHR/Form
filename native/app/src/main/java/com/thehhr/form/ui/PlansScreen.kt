@@ -2,9 +2,14 @@
 
 package com.thehhr.form.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -180,6 +187,8 @@ private fun WeekSchedule(vm: FormStore) {
             Box {
                 GroupedItem(
                     i, 7, onClick = { open = true },
+                    // Today's row stands out, like today in Progress.
+                    containerColor = if (day == todayDow) MaterialTheme.colorScheme.primaryContainer else null,
                     supporting = { Text(routine?.name ?: "Rest", color = if (routine != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
                     trailing = { Icon(Icons.Rounded.UnfoldMore, "Change") },
                 ) {
@@ -241,47 +250,39 @@ private fun MealLibrary(vm: FormStore) {
     if (importing) ImportDialog("meals", "Chicken Breast (150g)\nPer100g 165cal 31pro 0carb 3.6fat", { importing = false }) { t, replace -> vm.importMeals(t, replace) }
 }
 
+/** Meal library editor: a sheet with steppers, the same controls as manual entry in Log meal. */
 @Composable
 private fun MealEditor(vm: FormStore, meal: Meal, onClose: () -> Unit) {
     var name by remember { mutableStateOf(meal.name) }
-    var grams by remember { mutableStateOf(jsNum(meal.defaultGrams)) }
-    var p by remember { mutableStateOf(jsNum(meal.p100)) }
-    var c by remember { mutableStateOf(jsNum(meal.c100)) }
-    var f by remember { mutableStateOf(jsNum(meal.f100)) }
+    var grams by remember { androidx.compose.runtime.mutableDoubleStateOf(meal.defaultGrams) }
+    var p by remember { androidx.compose.runtime.mutableDoubleStateOf(meal.p100) }
+    var c by remember { androidx.compose.runtime.mutableDoubleStateOf(meal.c100) }
+    var f by remember { androidx.compose.runtime.mutableDoubleStateOf(meal.f100) }
     val exists = vm.data.meals.any { it.id == meal.id }
-    fun n(s: String) = jsNumber(s).takeIf { it.isFinite() && it >= 0 } ?: 0.0
-    val kcal = Fuel.kcal(n(p), n(c), n(f))
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(if (exists) "Edit meal" else "New meal") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true)
-                val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                OutlinedTextField(grams, { grams = it }, label = { Text("Serving (g)") }, singleLine = true, keyboardOptions = num)
-                Text("Per 100 g", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(p, { p = it }, Modifier.weight(1f), label = { Text("Protein") }, singleLine = true, keyboardOptions = num)
-                    OutlinedTextField(c, { c = it }, Modifier.weight(1f), label = { Text("Carbs") }, singleLine = true, keyboardOptions = num)
-                    OutlinedTextField(f, { f = it }, Modifier.weight(1f), label = { Text("Fat") }, singleLine = true, keyboardOptions = num)
-                }
-                Text("${jsNum(kcal)} kcal per 100 g", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+    val kcal = Fuel.kcal(p, c, f)
+    FormSheet(onDismissRequest = onClose) {
+        Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (exists) "Edit meal" else "New meal", style = MaterialTheme.typography.titleMediumEmphasized)
+            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            Text("Serving (g)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            StepperField(grams, "serving grams", 10.0, 1.0..5000.0, { grams = it }, Modifier.fillMaxWidth())
+            Text("Per 100 g", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            MacroSteppers(p, c, f, { p = it }, { c = it }, { f = it }, steps = listOf(1.0, 1.0, 1.0), max = 999.0)
+            Row(verticalAlignment = Alignment.Bottom) {
+                RollingText(jsNum(kcal), kcal, style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+                Text(" kcal per 100 g", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 3.dp))
             }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
-                vm.saveMeal(meal.copy(name = name.trim(), defaultGrams = n(grams).coerceIn(1.0, 5000.0),
-                    p100 = n(p).coerceAtMost(999.0), c100 = n(c).coerceAtMost(999.0), f100 = n(f).coerceAtMost(999.0), cals100 = kcal))
+            Button(enabled = name.isNotBlank(), onClick = {
+                vm.saveMeal(meal.copy(name = name.trim(), defaultGrams = grams.coerceIn(1.0, 5000.0),
+                    p100 = p.coerceAtMost(999.0), c100 = c.coerceAtMost(999.0), f100 = f.coerceAtMost(999.0), cals100 = kcal))
                 onClose()
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            Row {
-                if (exists) TextButton(onClick = { vm.deleteMeal(meal.id); onClose() }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onClose) { Text("Cancel") }
+            }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }
-        },
-    )
+            if (exists) TextButton(onClick = { vm.deleteMeal(meal.id); onClose() }, modifier = Modifier.align(Alignment.CenterHorizontally),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete meal") }
+        }
+    }
 }
 
 @Composable
@@ -310,9 +311,13 @@ fun RoutineEditorScreen(vm: FormStore, nav: Nav, id: String) {
             itemsIndexed(routine.items, key = { _, it -> it.exerciseId }) { i, item ->
                 val ex = vm.exercise(item.exerciseId)
                 val partnerIdx = item.superset?.let { tok -> routine.items.indexOfFirst { it.superset == tok && it.exerciseId != item.exerciseId } } ?: -1
+                // Linking or unlinking a superset fades the card between the two colours.
+                val bg by androidx.compose.animation.animateColorAsState(
+                    if (partnerIdx >= 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    MaterialTheme.motionScheme.defaultEffectsSpec(), label = "superset")
                 Card(
-                    Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = if (partnerIdx >= 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainer),
+                    Modifier.fillMaxWidth().animateItem().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = bg),
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -421,15 +426,26 @@ fun shareText(ctx: android.content.Context, title: String, text: String) {
 @Composable
 private fun ListHeader(newLabel: String, onNew: () -> Unit, onImport: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) {
-            FilledTonalButton(onClick = { menu = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(newLabel)
-            }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text(newLabel) }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { menu = false; onNew() })
-                DropdownMenuItem(text = { Text("Import from text") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; onImport() })
-            }
+    // M3 Expressive split button: the main part creates in one tap; the arrow opens the other way in (import).
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (menu) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "splitArrow")
+    Box(Modifier.padding(bottom = 16.dp)) {
+        androidx.compose.material3.SplitButtonLayout(
+            leadingButton = {
+                androidx.compose.material3.SplitButtonDefaults.TonalLeadingButton(onClick = onNew) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(androidx.compose.material3.SplitButtonDefaults.LeadingIconSize))
+                    Spacer(Modifier.width(8.dp)); Text(newLabel)
+                }
+            },
+            trailingButton = {
+                androidx.compose.material3.SplitButtonDefaults.TonalTrailingButton(checked = menu, onCheckedChange = { menu = it },
+                    modifier = Modifier.semantics { contentDescription = "More ways to add" }) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(androidx.compose.material3.SplitButtonDefaults.TrailingIconSize)
+                        .graphicsLayer { rotationZ = turn })
+                }
+            },
+        )
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem(text = { Text("Import from text") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; onImport() })
         }
     }
 }

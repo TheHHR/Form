@@ -125,9 +125,14 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
             item { ChoiceGroup(listOf("m" to "Male", "f" to "Female"), if (profile.sex == "f") "f" else "m", { vm.setProfile(profile.copy(sex = it)) }, Modifier.padding(bottom = 12.dp)) }
             item { BodySliders(vm) }
             item { Spacer(Modifier.height(12.dp)) }
-            item { OptionItem(0, 3, "Activity level", ACTIVITY, profile.activity) { vm.setProfile(profile.copy(activity = it)) } }
-            item { OptionItem(1, 3, "Calorie goal", STRATEGY, profile.strategy) { vm.setProfile(profile.copy(strategy = it)) } }
-            item { OptionItem(2, 3, "Protein target", PROTEIN, profile.proteinRate) { vm.setProfile(profile.copy(proteinRate = it)) } }
+            // Same stepped sliders as the welcome screen.
+            item {
+                Column {
+                    StopSliderItem(0, 3, "Activity", ACTIVITY, profile.activity) { vm.setProfile(vm.data.profile.copy(activity = it)) }
+                    StopSliderItem(1, 3, "Calories", STRATEGY, profile.strategy) { vm.setProfile(vm.data.profile.copy(strategy = it)) }
+                    StopSliderItem(2, 3, "Protein", PROTEIN, profile.proteinRate) { vm.setProfile(vm.data.profile.copy(proteinRate = it)) }
+                }
+            }
 
             item { SectionTitle("Daily targets") }
             val calc = Fuel.calculated(profile, prefs.units)
@@ -149,20 +154,6 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
     }
 }
 
-/** Grouped row that opens a sheet of choices. A vault value outside the list shows as "Custom" and is left alone. */
-@Composable
-private fun OptionItem(index: Int, count: Int, title: String, options: List<Pair<Double, Pair<String, String>>>, value: Double, onPick: (Double) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    val current = options.firstOrNull { it.first == value }?.second?.first ?: "Custom (${num(value)})"
-    GroupedItem(index, count, onClick = { open = true }, supporting = { Text(current) }) { Text(title) }
-    if (open) FormSheet(onDismissRequest = { open = false }) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
-            OptionList(options, value) { onPick(it); open = false }
-        }
-    }
-}
-
 /** Daily target slider: follows the calculated value (Auto) until moved (Custom); "Use calculated" clears the override. */
 @Composable
 private fun TargetItem(vm: FormStore, index: Int, count: Int, key: String, name: String, unit: String, value: Double, calculated: Double) {
@@ -178,7 +169,11 @@ private fun TargetItem(vm: FormStore, index: Int, count: Int, key: String, name:
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (custom) "Custom · calculated ${jsRound(calculated)} $unit" else "Auto, from your body and goal", Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (custom) TextButton(onClick = { set(null) }) { Text("Use calculated") }
+            androidx.compose.animation.AnimatedVisibility(custom,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandHorizontally(),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkHorizontally()) {
+                TextButton(onClick = { set(null) }) { Text("Use calculated") }
+            }
         }
     })
 }
@@ -216,14 +211,22 @@ private fun ReminderSettings(vm: FormStore) {
     }
     if (picking) {
         val state = rememberTimePickerState(minutes / 60, minutes % 60, android.text.format.DateFormat.is24HourFormat(ctx))
-        AlertDialog(
+        // M3 time picker dialog: clock dial, or type the time (toggle at the bottom left).
+        var mode by remember { mutableStateOf(androidx.compose.material3.TimePickerDisplayMode.Picker) }
+        androidx.compose.material3.TimePickerDialog(
             onDismissRequest = { picking = false },
             confirmButton = { TextButton(onClick = {
                 minutes = state.hour * 60 + state.minute; vm.device.reminderMinutes = minutes; apply(); picking = false
             }) { Text("Set") } },
+            title = { androidx.compose.material3.TimePickerDialogDefaults.Title(displayMode = mode) },
             dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
-            text = { TimePicker(state) },
-        )
+            modeToggleButton = {
+                androidx.compose.material3.TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = {
+                    mode = if (mode == androidx.compose.material3.TimePickerDisplayMode.Picker) androidx.compose.material3.TimePickerDisplayMode.Input
+                    else androidx.compose.material3.TimePickerDisplayMode.Picker
+                }, displayMode = mode)
+            },
+        ) { if (mode == androidx.compose.material3.TimePickerDisplayMode.Picker) TimePicker(state) else androidx.compose.material3.TimeInput(state) }
     }
 }
 

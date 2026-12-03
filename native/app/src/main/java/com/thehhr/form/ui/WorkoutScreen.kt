@@ -119,11 +119,15 @@ private fun StartWorkout(vm: FormStore, nav: Nav) {
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Box(
-                            Modifier.size(72.dp).clip((if (today != null) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny).toShape())
-                                .background(MaterialTheme.colorScheme.primary),
+                        // With a routine today the ▶ badge is a real button (it looked like one); on a rest day it's decoration.
+                        if (today != null) androidx.compose.material3.FilledIconButton(
+                            onClick = { vm.startWorkout(today) }, enabled = today.items.isNotEmpty(), modifier = Modifier.size(72.dp),
+                            shapes = IconButtonDefaults.shapes(shape = MaterialShapes.Cookie9Sided.toShape(), pressedShape = MaterialShapes.Cookie4Sided.toShape()),
+                        ) { Icon(Icons.Rounded.PlayArrow, "Start ${today.name}", Modifier.size(32.dp)) }
+                        else Box(
+                            Modifier.size(72.dp).clip(MaterialShapes.Sunny.toShape()).background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(if (today != null) Icons.Rounded.PlayArrow else Icons.Rounded.Timer, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                        ) { Icon(Icons.Rounded.Timer, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary) }
                     }
                     if (today != null) Button(
                         onClick = { vm.startWorkout(today) }, enabled = today.items.isNotEmpty(), shapes = ButtonDefaults.shapes(),
@@ -292,10 +296,15 @@ private fun ExerciseCard(
                 Text(status, style = MaterialTheme.typography.bodySmall,
                     color = if (complete) FormColors.Positive else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (complete) Box(
-                Modifier.size(32.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(FormColors.Positive),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Check, "Done", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.surface) }
+            // The done badge pops in with the expressive spring (and out again if a set is unchecked).
+            AnimatedVisibility(complete,
+                enter = androidx.compose.animation.scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + androidx.compose.animation.fadeOut()) {
+                Box(
+                    Modifier.size(32.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(FormColors.Positive),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Check, "Done", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.surface) }
+            }
             if (skipped) TextButton(onClick = { vm.toggleSkip(id) }) { Text("Restore") }
         }
         AnimatedVisibility(open && !skipped) {
@@ -396,9 +405,12 @@ private fun clockOf(w: ActiveWorkout, now: Long): Clock {
 @Composable
 private fun WorkoutBar(vm: FormStore, w: ActiveWorkout, now: Long, modifier: Modifier, onAdd: () -> Unit, onFinish: () -> Unit, onTimer: () -> Unit) {
     val clock = clockOf(w, now)
-    androidx.compose.material3.Surface(modifier, shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shadowElevation = 6.dp) {
-        Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // M3 Expressive floating toolbar (vibrant: primary container). It stays out; the clock in it must always show.
+    androidx.compose.material3.HorizontalFloatingToolbar(
+        expanded = true, modifier = modifier,
+        colors = androidx.compose.material3.FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+    ) {
+        run {
             IconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "Add exercise") }
             IconButton(onClick = vm::togglePause) {
                 Icon(if (w.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (w.paused) "Resume" else "Pause")

@@ -1,7 +1,10 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 
 package com.thehhr.form.ui
 
+import androidx.compose.animation.animateBounds
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -156,6 +159,26 @@ private fun LoopingVideo(assetPath: String, modifier: Modifier) {
     )
 }
 
+/**
+ * Text that rolls to a new value: the new number slides in from below when [value] grows and from above when it
+ * shrinks, clipped to its box like a counter. Same text, no motion.
+ */
+@Composable
+fun RollingText(text: String, value: Double, modifier: Modifier = Modifier, style: TextStyle = androidx.compose.material3.LocalTextStyle.current,
+                color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified) {
+    val slide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    androidx.compose.animation.AnimatedContent(
+        text to value, modifier.clipToBounds(), contentKey = { it.first }, label = "rolling",
+        transitionSpec = {
+            val dir = if (targetState.second >= initialState.second) 1 else -1
+            ((androidx.compose.animation.slideInVertically(slide) { it * dir } + androidx.compose.animation.fadeIn(fade)) togetherWith
+                (androidx.compose.animation.slideOutVertically(slide) { -it * dir } + androidx.compose.animation.fadeOut(fade)))
+                .using(androidx.compose.animation.SizeTransform(clip = false))
+        },
+    ) { (t, _) -> Text(t, style = style, color = color) }
+}
+
 /** Collapsing expressive top app bar. Pair with `Modifier.nestedScroll(scroll.nestedScrollConnection)` on the Scaffold. */
 @Composable
 fun FormTopBar(
@@ -211,12 +234,18 @@ fun GroupedItem(
     supporting: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /** Highlight one row (e.g. today) with its own container colour. */
+    containerColor: androidx.compose.ui.graphics.Color? = null,
     headline: @Composable () -> Unit,
 ) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     val m = modifier.padding(bottom = if (index < count - 1) ListItemDefaults.SegmentedGap else 0.dp)
     // Rows sit on surfaceContainer so the group reads as one block against the near-black background.
-    val colors = if (LocalInSheet.current) ListItemDefaults.segmentedColors() else ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    val colors = when {
+        containerColor != null -> ListItemDefaults.segmentedColors(containerColor = containerColor)
+        LocalInSheet.current -> ListItemDefaults.segmentedColors()
+        else -> ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    }
     if (onClick != null) SegmentedListItem(onClick = onClick, onLongClick = onLongClick, shapes = shapes, modifier = m, leadingContent = leading,
         supportingContent = supporting, trailingContent = trailing, colors = colors, content = headline)
     else SegmentedListItem(shapes = shapes, modifier = m, leadingContent = leading, supportingContent = supporting,
@@ -249,7 +278,8 @@ fun Stepper(
         }
         Column(Modifier.weight(1f, fill = false).widthIn(min = 52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicTextField(
-                value = text, onValueChange = { text = it.take(6) }, singleLine = true,
+                value = text, onValueChange = { t -> text = t.take(6); jsNumber(text).takeIf { text.isNotBlank() && it.isFinite() && it in range && it != value }?.let(onChange) },
+                singleLine = true,
                 textStyle = MaterialTheme.typography.titleMediumEmphasized.merge(TextStyle(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
@@ -299,7 +329,10 @@ fun StepperField(
     ) {
         StepButton(Icons.Rounded.Remove, "Decrease $unit", enabled && typedOr(value) > range.start) { nudge(-step) }
         BasicTextField(
-            value = text, onValueChange = { text = it.take(6) }, enabled = enabled, singleLine = true,
+            // Valid input saves as it's typed: tapping a button (e.g. "Add") right after typing doesn't take focus,
+            // so waiting for Done / focus loss used to save the old number. Blank or out-of-range waits.
+            value = text, onValueChange = { t -> text = t.take(6); jsNumber(text).takeIf { text.isNotBlank() && it.isFinite() && it in range && it != value }?.let(onCommit) },
+            enabled = enabled, singleLine = true,
             textStyle = MaterialTheme.typography.titleMediumEmphasized.merge(TextStyle(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
@@ -307,6 +340,24 @@ fun StepperField(
             modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) commit() }.semantics { contentDescription = "$unit ${num(value)}" },
         )
         StepButton(Icons.Rounded.Add, "Increase $unit", enabled && typedOr(value) < range.endInclusive) { nudge(step) }
+    }
+}
+
+/**
+ * Protein / carbs / fat as three labelled full-width steppers (side by side, three pills left no room for "12.6").
+ * [steps] are the ± increments for protein, carbs and fat.
+ */
+@Composable
+fun MacroSteppers(p: Double, c: Double, f: Double, onP: (Double) -> Unit, onC: (Double) -> Unit, onF: (Double) -> Unit,
+                  steps: List<Double> = listOf(5.0, 5.0, 1.0), max: Double = 1000.0) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Triple("Protein", p, onP), Triple("Carbs", c, onC), Triple("Fat", f, onF)).forEachIndexed { i, (label, v, on) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$label g", Modifier.width(80.dp).padding(start = 4.dp), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                StepperField(v, "$label grams", steps[i], 0.0..max, on, Modifier.weight(1f))
+            }
+        }
     }
 }
 
@@ -354,6 +405,15 @@ fun displayDate(iso: String): String = runCatching {
  * Expressive filter pill: filled tonal, fully rounded, no outline; selected = accent fill with a check.
  * Same parameter order as FilterChip so call sites read the same.
  */
+/** Set by [PillLookahead]: pills in it glide to their new place and size (rewrap, reorder, ✓ icon) instead of jumping. */
+val LocalPillLookahead = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.layout.LookaheadScope?> { null }
+
+/** Wrap a row or flow of [Pill]s whose layout changes (key each pill by its value so it moves rather than relabels). */
+@Composable
+fun PillLookahead(content: @Composable () -> Unit) = androidx.compose.ui.layout.LookaheadScope {
+    androidx.compose.runtime.CompositionLocalProvider(LocalPillLookahead provides this) { content() }
+}
+
 @Composable
 fun Pill(
     selected: Boolean,
@@ -364,7 +424,8 @@ fun Pill(
     enabled: Boolean = true,
 ) {
     androidx.compose.material3.FilterChip(
-        selected = selected, onClick = onClick, label = label, modifier = modifier.height(32.dp), enabled = enabled,
+        selected = selected, onClick = onClick, label = label, enabled = enabled,
+        modifier = LocalPillLookahead.current.let { scope -> if (scope != null) modifier.animateBounds(scope) else modifier }.height(32.dp),
         shape = CircleShape, border = null,
         leadingIcon = leadingIcon ?: if (selected) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null,
         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(

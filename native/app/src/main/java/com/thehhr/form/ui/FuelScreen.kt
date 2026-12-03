@@ -2,6 +2,8 @@
 
 package com.thehhr.form.ui
 
+import androidx.compose.animation.togetherWith
+
 import androidx.compose.material3.CardDefaults
 
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,34 +93,57 @@ fun FuelTab(vm: FormStore) {
     var date by rememberSaveable { mutableStateOf(vm.todayKey) }
     var logging by remember { mutableStateOf(false) }
     LaunchedEffect(vm.pendingDestination) { if (vm.pendingDestination == "Fuel:log") { vm.pendingDestination = null; date = vm.todayKey; logging = true } }
+    val isToday = date == vm.todayKey
+    val ld = LocalDate.parse(date)
+    val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.padding(horizontal = 16.dp)) {
+            PeriodNav(if (isToday) "Today" else displayDate(date), "day", { date = ld.minusDays(1).toString() },
+                { date = ld.plusDays(1).toString() }, !isToday, onLabel = { date = vm.todayKey })
+        }
+        // A day change slides the day in from its side, like Progress periods (ISO dates compare as text).
+        androidx.compose.animation.AnimatedContent(date, Modifier.weight(1f), transitionSpec = {
+            val dir = if (targetState > initialState) 1 else -1
+            (androidx.compose.animation.slideInHorizontally(slide) { it / 4 * dir } + androidx.compose.animation.fadeIn(fade)) togetherWith
+                (androidx.compose.animation.slideOutHorizontally(slide) { -it / 4 * dir } + androidx.compose.animation.fadeOut(fade))
+        }, label = "fuelDay") { d -> FuelDay(vm, d) { logging = true } }
+    }
+    if (logging) LogMealSheet(vm, date, vm.data.history[date] ?: DayLog()) { logging = false }
+}
+
+@Composable
+private fun FuelDay(vm: FormStore, date: String, onLog: () -> Unit) {
     val day = vm.data.history[date] ?: DayLog()
     val targets = Fuel.effective(vm.data.profile, vm.data.prefs.units)
     val cals = day.meals.sumOf { it.cals }
     val p = day.meals.sumOf { it.p }; val c = day.meals.sumOf { it.c }; val f = day.meals.sumOf { it.f }
-    val isToday = date == vm.todayKey
-    val ld = LocalDate.parse(date)
-
     // No spacedBy: grouped meal rows bring their own 2 dp gap; other items pad themselves.
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
         item {
-            PeriodNav(if (isToday) "Today" else displayDate(date), "day", { date = ld.minusDays(1).toString() },
-                { date = ld.plusDays(1).toString() }, !isToday, onLabel = { date = vm.todayKey })
-        }
-        item {
             // Hero: calories left, with the ring; macros and water as matching tonal tiles below.
             val left = targets.cals - cals
+            // Over the target the card turns to the error colours, so "over" reads differently from "left".
+            val over = left < 0
+            val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+            val container by androidx.compose.animation.animateColorAsState(
+                if (over) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer, fx, label = "calsBg")
+            val accent by androidx.compose.animation.animateColorAsState(
+                if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, fx, label = "calsAccent")
+            val ink by androidx.compose.animation.animateColorAsState(
+                if (over) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer, fx, label = "calsInk")
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                colors = CardDefaults.cardColors(containerColor = container, contentColor = ink)) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Calories", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
-                        Text("${jsRound(kotlin.math.abs(left))}", style = MaterialTheme.typography.displaySmallEmphasized)
-                        Text(if (left >= 0) "kcal left of ${jsRound(targets.cals)}" else "kcal over ${jsRound(targets.cals)}",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Calories", style = MaterialTheme.typography.labelLargeEmphasized, color = accent)
+                        RollingText("${jsRound(kotlin.math.abs(left))}", if (over) -left else left, style = MaterialTheme.typography.displaySmallEmphasized)
+                        Text(if (!over) "kcal left of ${jsRound(targets.cals)}" else "kcal over ${jsRound(targets.cals)}",
+                            style = MaterialTheme.typography.bodyMedium, color = ink.copy(alpha = 0.8f))
                     }
                     Box(contentAlignment = Alignment.Center) {
-                        CircularWavyProgressIndicator(progress = eased((cals / targets.cals).toFloat()).let { v -> { v } }, modifier = Modifier.size(96.dp))
-                        Text("${jsRound(cals / targets.cals * 100)}%", style = MaterialTheme.typography.titleMediumEmphasized)
+                        CircularWavyProgressIndicator(progress = eased((cals / targets.cals).toFloat()).let { v -> { v } }, modifier = Modifier.size(96.dp), color = accent)
+                        RollingText("${jsRound(cals / targets.cals * 100)}%", cals, style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
             }
@@ -140,7 +165,10 @@ fun FuelTab(vm: FormStore) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Water", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
-                            Text("${jsRound(day.water)} / ${jsRound(targets.water)} ml", style = MaterialTheme.typography.titleMediumEmphasized)
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                RollingText("${jsRound(day.water)}", day.water, style = MaterialTheme.typography.titleMediumEmphasized)
+                                Text(" / ${jsRound(targets.water)} ml", style = MaterialTheme.typography.titleMediumEmphasized)
+                            }
                         }
                         androidx.compose.material3.FilledTonalIconButton(onClick = { vm.addWater(date, -250.0) }, enabled = day.water > 0,
                             shapes = androidx.compose.material3.IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Remove, "Remove 250 ml") }
@@ -154,7 +182,7 @@ fun FuelTab(vm: FormStore) {
         }
         item {
             Button(
-                onClick = { logging = true }, shapes = ButtonDefaults.shapes(),
+                onClick = onLog, shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight),
                 contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
             ) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Log meal", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)) }
@@ -163,7 +191,7 @@ fun FuelTab(vm: FormStore) {
         cats.forEach { cat ->
             val meals = day.meals.filter { it.category == cat }
             if (meals.isNotEmpty()) {
-                item(key = "h-$cat") { SectionTitle("$cat · ${jsRound(meals.sumOf { it.cals })} kcal") }
+                item(key = "h-$cat") { SectionTitle("$cat · ${jsRound(meals.sumOf { it.cals })} kcal", Modifier.animateItem()) }
                 itemsIndexed(meals, key = { _, m -> "m-${m.id}-${m.name}" }) { i, m ->
                     val skipped = m.isSkipPlaceholder
                     GroupedItem(
@@ -179,9 +207,8 @@ fun FuelTab(vm: FormStore) {
                 }
             }
         }
-        if (day.meals.isEmpty()) item { EmptyNote("Nothing logged yet") }
+        if (day.meals.isEmpty()) item(key = "empty") { EmptyNote("Nothing logged yet", Modifier.animateItem()) }
     }
-    if (logging) LogMealSheet(vm, date, day) { logging = false }
 }
 
 @Composable
@@ -189,7 +216,7 @@ private fun Macro(label: String, value: Double, target: Double, color: Color, mo
     Card(modifier, shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, style = MaterialTheme.typography.labelLargeEmphasized, color = color)
-            Text("${jsRound(value)}", style = MaterialTheme.typography.titleLargeEmphasized)
+            RollingText("${jsRound(value)}", value, style = MaterialTheme.typography.titleLargeEmphasized)
             Text("of ${jsRound(target)} g", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LinearWavyProgressIndicator(progress = eased((value / target.coerceAtLeast(1.0)).toFloat()).let { v -> { v } }, Modifier.fillMaxWidth(), color = color)
         }
@@ -207,8 +234,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
     var mp by remember { mutableStateOf(0.0) }; var mc by remember { mutableStateOf(0.0) }; var mf by remember { mutableStateOf(0.0) }
     val addLabel = "Add to $slot"
     FormSheet(onDismissRequest = onClose) {
-        // Height follows the content with the theme's spring, so switching tabs grows/shrinks the sheet instead of jumping.
-        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("Log meal", Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
@@ -223,8 +249,18 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 vm.skipMeal(date, s); onClose()
             })
-            if (mode == 0) {
-                val meal = picked
+            // Library, a picked meal, or manual entry: fade between them while the sheet's height springs to fit.
+            // The state carries the picked Meal, so the outgoing view keeps drawing it while it fades.
+            val view3: Any = if (mode == 1) "manual" else picked ?: "library"
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val size = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+            androidx.compose.animation.AnimatedContent(view3, transitionSpec = {
+                (androidx.compose.animation.fadeIn(fade) togetherWith androidx.compose.animation.fadeOut(fade))
+                    .using(androidx.compose.animation.SizeTransform { _, _ -> size })
+            }, label = "logMeal") { v ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (v != "manual") {
+                val meal = v as? Meal
                 if (meal == null) {
                     androidx.compose.material3.TextField(
                         query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -240,9 +276,10 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                     Box(Modifier.fillMaxWidth()) {
                     LazyColumn(Modifier.heightIn(max = 360.dp), contentPadding = PaddingValues(bottom = 72.dp)) {
                         itemsIndexed(list, key = { _, m -> m.id }) { i, m ->
-                            GroupedItem(i, list.size, onClick = { picked = m; grams = m.defaultGrams },
+                            GroupedItem(i, list.size, modifier = Modifier.animateItem(), onClick = { picked = m; grams = m.defaultGrams },
+                                // kcal of the serving shown beside it (the per-100 g figure read as the serving's).
                                 supporting = { Text("${jsNum(m.defaultGrams)} g serving") },
-                                trailing = { Text("${jsNum(m.cals100)}", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary) },
+                                trailing = { Text("${jsRound(Fuel.entryFor(m, m.defaultGrams, "", "").cals)} kcal", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary) },
                             ) { Text(m.name) }
                         }
                     }
@@ -269,17 +306,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                 }
             } else {
                 OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Protein g", "Carbs g", "Fat g").forEach {
-                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StepperField(mp, "protein grams", 5.0, 0.0..1000.0, { mp = it }, Modifier.weight(1f))
-                    StepperField(mc, "carb grams", 5.0, 0.0..1000.0, { mc = it }, Modifier.weight(1f))
-                    StepperField(mf, "fat grams", 1.0, 0.0..1000.0, { mf = it }, Modifier.weight(1f))
-                }
+                MacroSteppers(mp, mc, mf, { mp = it }, { mc = it }, { mf = it })
                 val kcal = Fuel.kcal(mp, mc, mf)
                 Text("${jsNum(kcal)} kcal", style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
                 Button(enabled = name.isNotBlank(), onClick = {
@@ -288,6 +315,8 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                     Text(addLabel, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
                 }
                 TextButton(onClick = { mode = 0 }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Back to library") }
+            }
+            }
             }
         }
     }

@@ -149,26 +149,6 @@ fun StopSliderItem(index: Int, count: Int, title: String, options: List<Pair<Dou
 fun heightText(value: Double, ftIn: Boolean): String =
     if (ftIn) { val n = Math.round(value).toInt(); "${n / 12}′ ${n % 12}″" } else "${num(value)} cm"
 
-/** Single-choice list (title + description per option) as a grouped list; the picked row is marked. */
-@Composable
-fun OptionList(options: List<Pair<Double, Pair<String, String>>>, value: Double, onPick: (Double) -> Unit) {
-    Column {
-        options.forEachIndexed { i, (v, labels) ->
-            val selected = v == value
-            SegmentedListItem(
-                selected = selected, onClick = { onPick(v) },
-                shapes = ListItemDefaults.segmentedShapes(i, options.size),
-                modifier = Modifier.padding(bottom = if (i < options.lastIndex) ListItemDefaults.SegmentedGap else 0.dp),
-                supportingContent = { Text(labels.second) },
-                trailingContent = { if (selected) Icon(Icons.Rounded.Check, "Selected") },
-                // Same surface as GroupedItem rows on a page; a sheet already supplies its own.
-                colors = if (LocalInSheet.current) ListItemDefaults.segmentedColors()
-                    else ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            ) { Text(labels.first) }
-        }
-    }
-}
-
 // The original app's choices (www/index.html).
 val ACTIVITY = listOf(
     1.2 to ("Sedentary" to "Desk job, no workouts, <5,000 steps/day"),
@@ -242,10 +222,14 @@ fun EquipmentPicker(vm: FormStore, showTypes: Boolean = true) {
             when (have) { all.toSet() -> "gym"; all.filter { it in HOME }.toSet() -> "home"; setOf("body weight") -> "bw"; else -> "" },
             { when (it) { "gym" -> keep(all.toSet()); "home" -> keep(all.filter { e -> e in HOME }.toSet()); else -> keep(setOf("body weight")) } },
         )
-        if (showTypes) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            all.forEach { e ->
-                val on = e !in hidden
-                Pill(on, { keep(if (on) have - e else have + e) }, { Text(jsTitle(e)) })
+        if (showTypes) PillLookahead {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                all.forEach { e ->
+                    androidx.compose.runtime.key(e) {
+                        val on = e !in hidden
+                        Pill(on, { keep(if (on) have - e else have + e) }, { Text(jsTitle(e)) })
+                    }
+                }
             }
         }
     }

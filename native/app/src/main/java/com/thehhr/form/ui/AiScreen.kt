@@ -2,6 +2,7 @@
 
 package com.thehhr.form.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.fillMaxSize
 
 import androidx.compose.foundation.background
@@ -147,9 +148,14 @@ fun AiTab(vm: FormStore, nav: Nav) {
                 ChoiceGroup(listOf("coach" to "Coach", "routine" to "Routine", "meal" to "Meal"), mode, { mode = it; vm.device.aiTab = it })
             }
             item {
+                // Same slide as the Plans sections: the pane comes in from the side of the picked button.
                 val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+                val order = listOf("coach", "routine", "meal")
                 androidx.compose.animation.AnimatedContent(mode, transitionSpec = {
-                    androidx.compose.animation.fadeIn(fade) togetherWith androidx.compose.animation.fadeOut(fade)
+                    val dir = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
+                    (androidx.compose.animation.slideInHorizontally(slide) { it / 4 * dir } + androidx.compose.animation.fadeIn(fade)) togetherWith
+                        (androidx.compose.animation.slideOutHorizontally(slide) { -it / 4 * dir } + androidx.compose.animation.fadeOut(fade))
                 }, label = "aiPane") { m ->
                     when (m) {
                         "coach" -> CoachPane(vm, cfg)
@@ -173,16 +179,33 @@ fun AiTab(vm: FormStore, nav: Nav) {
     if (setup) AiSetupSheet(cfg, { setup = false }) { cfg = it; vm.device.aiConfig = it; setup = false }
 }
 
+/**
+ * Shows [content] for a non-null [value]: fades and expands in, then fades and shrinks out still drawing the last
+ * value. Takes no space while hidden, so it sits in spaced columns without leaving a gap.
+ */
+@Composable
+private fun <T : Any> Reveal(value: T?, content: @Composable (T) -> Unit) {
+    val last = remember { arrayOfNulls<Any>(1) }
+    if (value != null) last[0] = value
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val size = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+    androidx.compose.animation.AnimatedVisibility(value != null,
+        enter = androidx.compose.animation.fadeIn(fade) + androidx.compose.animation.expandVertically(size),
+        exit = androidx.compose.animation.fadeOut(fade) + androidx.compose.animation.shrinkVertically(size)) {
+        @Suppress("UNCHECKED_CAST") (last[0] as? T)?.let { content(it) }
+    }
+}
+
 /** Loading with Cancel, or an error with Retry. */
 @Composable
 private fun AiStatus(vm: FormStore, task: AiTask) {
-    if (task.busy) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Reveal(task.busy.takeIf { it }) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         LoadingIndicator(Modifier.size(48.dp))
         Text("Working… you can switch tabs", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = task::cancel) { Text("Cancel") }
-    }
-    task.error?.let { msg ->
+    } }
+    Reveal(task.error) { msg ->
         Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -229,7 +252,7 @@ private fun CoachPane(vm: FormStore, cfg: AiConfig) {
             }
         }, enabled = !task.busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Review my training") }
         AiStatus(vm, task)
-        AiSession.review?.let { text ->
+        Reveal(AiSession.review) { text ->
             Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Text(lightMarkdown(text, MaterialTheme.colorScheme.primary), Modifier.padding(20.dp), style = MaterialTheme.typography.bodyLarge)
             }
@@ -271,7 +294,9 @@ private fun RoutinePane(vm: FormStore, cfg: AiConfig) {
             }
         }, enabled = !task.busy && request.isNotBlank(), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Generate routines") }
         AiStatus(vm, task)
-        AiSession.routines.forEach { r ->
+        Reveal(AiSession.routines.takeIf { it.isNotEmpty() }) { routines ->
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        routines.forEach { r ->
             Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(r.name, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
@@ -287,6 +312,8 @@ private fun RoutinePane(vm: FormStore, cfg: AiConfig) {
                     }, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 8.dp)) { Text("Add routine") }
                 }
             }
+        }
+        }
         }
     }
 }
@@ -313,7 +340,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
             },
             supportingText = if (vision == false) ({ Text("Photos need a vision model. ${cfg.model} can't read images; pick one like gemini-2.5-flash or gpt-4o.") }) else null,
         )
-        AiSession.photo?.let { photo ->
+        Reveal(AiSession.photo) { photo ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val bmp = remember(photo) { android.graphics.BitmapFactory.decodeByteArray(photo, 0, photo.size)?.asImageBitmap() }
                 if (bmp != null) androidx.compose.foundation.Image(bmp, "Meal photo", Modifier.size(56.dp).clip(MaterialTheme.shapes.medium),
@@ -334,7 +361,8 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
             }
         }, enabled = !task.busy && (description.isNotBlank() || AiSession.photo != null), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Estimate") }
         AiStatus(vm, task)
-        AiSession.meal?.let { est ->
+        Reveal(AiSession.meal) { est ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Same layout as the picked meal in Log meal: tonal summary card, grams, meal slot, then the actions.
             val entry = Fuel.entryFor(est.meal, AiSession.mealGrams, slot, "")
             Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -357,6 +385,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
             }
             TextButton(onClick = { vm.saveMeal(est.meal); vm.message = "Saved to meal library" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Save to meal library")
+            }
             }
         }
     }

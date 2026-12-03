@@ -59,6 +59,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -208,29 +209,29 @@ fun LibraryScreen(vm: FormStore, nav: Nav, pick: Pick?, f: LibraryFilters) {
                         }
                         val loggedPill = @Composable { if (d.logs.isNotEmpty()) Pill(loggedOnly, { loggedOnly = !loggedOnly }, { Text("Logged") }, enabled = loggedOk) }
                         // Toggles lead the row while they still narrow the list; as dead ends they trail it like the other pills.
-                        if (likedOk) liked()
-                        if (loggedOk) loggedPill()
-                        selectedFirst(Exercise.CATEGORIES, category) { has("category", it) }.forEach { c ->
+                        if (likedOk) key("liked") { liked() }
+                        if (loggedOk) key("logged") { loggedPill() }
+                        selectedFirst(Exercise.CATEGORIES, category) { has("category", it) }.forEach { c -> key(c) {
                             Pill(category == c, { category = if (category == c) "" else c }, { Text(jsTitle(c)) }, enabled = category == c || has("category", c))
-                        }
-                        if (!likedOk) liked()
-                        if (!loggedOk) loggedPill()
+                        } }
+                        if (!likedOk) key("liked") { liked() }
+                        if (!loggedOk) key("logged") { loggedPill() }
                     }
                     PillRow {
-                        selectedFirst(muscles, target) { has("target", it) }.forEach { m ->
+                        selectedFirst(muscles, target) { has("target", it) }.forEach { m -> key(m) {
                             Pill(target == m, { target = if (target == m) "" else m }, { Text(jsTitle(m)) }, enabled = target == m || has("target", m))
-                        }
+                        } }
                     }
                     PillRow {
-                        selectedFirst(vm.catalog.equipmentOptions - hidden.toSet(), equipment) { has("equipment", it) }.forEach { q ->
+                        selectedFirst(vm.catalog.equipmentOptions - hidden.toSet(), equipment) { has("equipment", it) }.forEach { q -> key(q) {
                             Pill(equipment == q, { equipment = if (equipment == q) "" else q }, { Text(jsTitle(q)) }, enabled = equipment == q || has("equipment", q))
-                        }
+                        } }
                     }
                     if (tags.isNotEmpty()) PillRow {
-                        selectedFirst(tags, tag) { has("tag", it) }.forEach { t ->
+                        selectedFirst(tags, tag) { has("tag", it) }.forEach { t -> key(t.lowercase()) {
                             val on = tag.equals(t, true)
                             Pill(on, { tag = if (on) "" else t }, { Text("#$t") }, enabled = on || has("tag", t))
-                        }
+                        } }
                     }
                 }
             }
@@ -325,7 +326,7 @@ fun LogRow(vm: FormStore, log: ProgressLog, index: Int, count: Int, showName: Bo
 
 /** One horizontally scrolling row of pills. */
 @Composable
-private fun PillRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun PillRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) = PillLookahead {
     // Bleed past the list's 16 dp side padding so pills scroll in from the screen edge.
     Row(
         Modifier.layout { m, c ->
