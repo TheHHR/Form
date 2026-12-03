@@ -201,14 +201,15 @@ private fun ReminderSettings(vm: FormStore) {
     var enabled by remember { mutableStateOf(vm.data.prefs.workoutReminder) }
     var minutes by remember { mutableIntStateOf(vm.device.reminderMinutes) }
     var picking by remember { mutableStateOf(false) }
-    fun apply() = Reminders.schedule(ctx, vm.device)
-    SwitchItem(0, 2, "Workout reminder", "On days with scheduled routine, unless you already trained", enabled) {
+    fun apply() { Reminders.schedule(ctx, vm.device); com.thehhr.form.FormCalendar.sync(vm) }
+    SwitchItem(0, 3, "Workout reminder", "On days with scheduled routine, unless you already trained", enabled) {
         enabled = it; vm.setPrefs(vm.data.prefs.copy(workoutReminder = it)) // syncs the device copy and re-arms
     }
-    GroupedItem(1, 2, onClick = { picking = true },
+    GroupedItem(1, 3, onClick = { picking = true },
         trailing = { Text("%02d:%02d".format(minutes / 60, minutes % 60), style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary) }) {
         Text("Reminder time")
     }
+    CalendarSwitch(vm)
     if (picking) {
         val state = rememberTimePickerState(minutes / 60, minutes % 60, android.text.format.DateFormat.is24HourFormat(ctx))
         // M3 time picker dialog: clock dial, or type the time (toggle at the bottom left).
@@ -230,6 +231,25 @@ private fun ReminderSettings(vm: FormStore) {
     }
 }
 
+/** The weekly schedule as an on-device "Form" calendar (see FormCalendar); asks for calendar access when turned on. */
+@Composable
+private fun CalendarSwitch(vm: FormStore) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(vm.device.calendarSync && com.thehhr.form.FormCalendar.granted(ctx)) }
+    fun enable() {
+        on = true; vm.device.calendarSync = true; vm.device.calendarSig = null // force a full write
+        com.thehhr.form.FormCalendar.sync(vm)
+        vm.message = if (vm.data.schedule.isEmpty()) "Form calendar added. Schedule routines on Plans to fill it." else "Schedule added to the Form calendar"
+    }
+    val ask = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.isNotEmpty() && r.values.all { it }) enable() else vm.message = "Calendar access not granted"
+    }
+    SwitchItem(2, 3, "Show in calendar", "A Form calendar with your weekly schedule, at the reminder time", on) {
+        if (!it) { on = false; vm.device.calendarSync = false; com.thehhr.form.FormCalendar.remove(vm) }
+        else if (com.thehhr.form.FormCalendar.granted(ctx)) enable() else ask.launch(com.thehhr.form.FormCalendar.permissions)
+    }
+}
+
 @Composable
 private fun HealthSettings(vm: FormStore) {
     val ctx = LocalContext.current
@@ -245,18 +265,31 @@ private fun HealthSettings(vm: FormStore) {
         GroupedItem(0, 1, supporting = { Text("Install or update Health Connect to sync workouts and meals.") }) { Text("Health Connect not available") }
         return
     }
-    SwitchItem(0, 2, "Sync to Health Connect", "Write finished workouts and logged meals", enabled) { on ->
+    SwitchItem(0, 3, "Sync to Health Connect", "Write finished workouts and logged meals", enabled) { on ->
         if (!on) { enabled = false; vm.device.healthEnabled = false }
         else scope.launch {
             if (HealthSync.granted(ctx).containsAll(HealthSync.permissions)) { enabled = true; vm.device.healthEnabled = true }
             else request.launch(HealthSync.permissions)
         }
     }
+    var activity by remember { mutableStateOf(vm.device.healthActivity) }
+    val askActivity = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
+        val ok = granted.any { it in HealthSync.activityPermissions }
+        activity = ok; vm.device.healthActivity = ok
+        if (!ok) vm.message = "Health Connect access not granted"
+    }
+    SwitchItem(1, 3, "Steps and active calories", "Show the day's activity on Fuel", activity) { on ->
+        if (!on) { activity = false; vm.device.healthActivity = false }
+        else scope.launch {
+            if (HealthSync.granted(ctx).containsAll(HealthSync.activityPermissions)) { activity = true; vm.device.healthActivity = true }
+            else askActivity.launch(HealthSync.activityPermissions)
+        }
+    }
     val askProfile = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
         if (granted.any { it in HealthSync.profilePermissions }) scope.launch { vm.message = HealthSync.importProfile(vm) }
         else vm.message = "Health Connect access not granted"
     }
-    GroupedItem(1, 2, onClick = {
+    GroupedItem(2, 3, onClick = {
         scope.launch {
             if (HealthSync.granted(ctx).any { it in HealthSync.profilePermissions }) vm.message = HealthSync.importProfile(vm)
             else askProfile.launch(HealthSync.profilePermissions)

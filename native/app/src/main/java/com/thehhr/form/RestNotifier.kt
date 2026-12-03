@@ -9,8 +9,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import com.thehhr.form.data.WorkoutLogic
+import com.thehhr.form.ui.Accents
 import com.thehhr.form.ui.exTitle
 import kotlinx.coroutines.launch
 
@@ -34,6 +36,7 @@ object RestNotifier {
     const val ACTION_PAUSE = "com.thehhr.form.PAUSE"
     const val ACTION_SKIP_EXERCISE = "com.thehhr.form.SKIP_EXERCISE"
     const val ID_LIVE = ID_WORKOUT
+    private const val DONE_GREEN = 0xFF30D158.toInt()
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -60,9 +63,9 @@ object RestNotifier {
     )
 
     /**
-     * The live workout notification (Android 16 Live Update when the system allows promotion; a normal ongoing
-     * notification on older Android and other skins, e.g. Samsung). One clock: elapsed workout time, or the
-     * rest / set-timer countdown while one runs. Current exercise in the text; Pause/Resume plus up to two actions.
+     * The live workout notification (Android 16 Live Update when the system allows promotion, which One UI shows in
+     * the Now Bar; a normal ongoing notification before). One clock: elapsed workout time, or the rest / set-timer
+     * countdown while one runs. Title is the exercise or Rest; Pause/Resume plus up to two actions.
      */
     fun build(ctx: Context, store: FormStore): Notification? {
         val w = store.workout ?: return null
@@ -72,17 +75,25 @@ object RestNotifier {
         val entries = routine?.let { r -> WorkoutLogic.entries(w, r).map { it.item }.filter { it.exerciseId !in w.skipped } }.orEmpty()
         val next = routine?.let { WorkoutLogic.nextTarget(w, it) }
         val current = next?.let { exTitle(store.exercise(it.exerciseId)) }
-        // The exercise after the current one, for "Next: …" while resting or training.
-        val after = next?.let { n -> entries.firstOrNull { it.exerciseId != n.exerciseId && !w.complete(it.exerciseId) } }?.let { exTitle(store.exercise(it.exerciseId)) }
         val rest = w.rest?.takeIf { it.pausedRemaining == null && !w.paused && it.endsAt > now }
         val done = entries.count { w.complete(it.exerciseId) }
-        val setsTotal = entries.sumOf { w.rows(it.exerciseId).size }
+        val exercises = "$done/${entries.size} exercises"
         val setsDone = entries.sumOf { w.rows(it.exerciseId).count { r -> r.done } }
-        val setInfo = next?.let { n -> val rows = w.rows(n.exerciseId); "Set ${(rows.count { it.done } + 1).coerceAtMost(rows.size)}/${rows.size}" }
+        val set = next?.let { n -> val rows = w.rows(n.exerciseId); (rows.count { it.done } + 1).coerceAtMost(rows.size) to rows.size }
+        val accent = (Accents[store.data.prefs.accent] ?: Accents.getValue("blue")).first.toArgb()
 
+        // Segmented bar (the Now Bar and Android 16 draw it; older Android falls back to a plain bar): one segment per
+        // exercise, as long as its sets, green once every set is checked.
+        // shortcut: over 10 exercises it is one plain segment, as the platform's segment cap isn't documented.
+        val segments = entries.map { e ->
+            NotificationCompat.ProgressStyle.Segment(w.rows(e.exerciseId).size.coerceAtLeast(1)).setColor(if (w.complete(e.exerciseId)) DONE_GREEN else accent)
+        }.takeIf { it.size in 1..10 } ?: listOf(NotificationCompat.ProgressStyle.Segment(entries.sumOf { w.rows(it.exerciseId).size }.coerceAtLeast(1)).setColor(accent))
+
+        // Title says what's happening now, the text what's next; the routine name sits in the header.
         val b = NotificationCompat.Builder(ctx, CH_WORKOUT)
             .setSmallIcon(R.drawable.ic_stat_form)
-            .setContentTitle(w.routineName)
+            .setColor(accent)
+            .setSubText(w.routineName)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -92,27 +103,29 @@ object RestNotifier {
             .setColorized(false) // promotion requires a non-colorized notification
             .setRequestPromotedOngoing(true) // Live Update on Android 16+ (One UI 8 shows these in the Now Bar), ignored before
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setProgress(setsTotal.coerceAtLeast(1), setsDone, false)
+            .setStyle(NotificationCompat.ProgressStyle().setProgressSegments(segments).setProgress(setsDone))
             .addAction(0, if (w.paused) "Resume" else "Pause", broadcast(ctx, ACTION_PAUSE, 6))
         when {
-            w.paused -> b.setContentText("Paused · $done/${entries.size} exercises").setShowWhen(false).setShortCriticalText("Paused")
+            w.paused -> b.setContentTitle("Paused").setContentText(exercises).setShowWhen(false).setShortCriticalText("Paused")
             rest?.type == "set" -> {
                 val ex = rest.exerciseId?.let { exTitle(store.exercise(it)) } ?: "Set"
-                b.setContentText("Set ${(rest.setIndex ?: 0) + 1} · $ex").setShortCriticalText("Set")
+                b.setContentTitle(ex).setContentText("Set ${(rest.setIndex ?: 0) + 1} · timer running").setShortCriticalText("Set")
                     .setWhen(rest.endsAt).setUsesChronometer(true).setChronometerCountDown(true)
                     .addAction(0, "Finish set", broadcast(ctx, ACTION_SET_DONE, 5))
             }
             rest != null -> {
-                b.setContentText((if (rest.warmup) "Warm-up" else "Rest") + (current?.let { " · next: $it${setInfo?.let { s -> " ($s)" } ?: ""}" } ?: ""))
+                b.setContentTitle(if (rest.warmup) "Warm-up" else "Rest")
+                    .setContentText(current?.let { "Next: $it" + (set?.let { (n, of) -> " · set $n of $of" } ?: "") } ?: exercises)
                     .setShortCriticalText(if (rest.warmup) "Warm" else "Rest")
                     .setWhen(rest.endsAt).setUsesChronometer(true).setChronometerCountDown(true)
                     .addAction(0, "+30s", broadcast(ctx, ACTION_EXTEND, 1))
                     .addAction(0, "Skip rest", broadcast(ctx, ACTION_SKIP, 2))
             }
             else -> {
-                b.setContentText(current?.let { "$it · ${setInfo.orEmpty()}" } ?: "All done · tap to finish").setShortCriticalText(setInfo?.removePrefix("Set ") ?: "Done")
+                b.setContentTitle(current ?: "All done")
+                    .setContentText(set?.let { (n, of) -> "Set $n of $of · $exercises" } ?: "Tap to finish")
+                    .setShortCriticalText(set?.let { (n, of) -> "$n/$of" } ?: "Done")
                     .setWhen(now - w.elapsedMs(now)).setUsesChronometer(true)
-                if (after != null) b.setSubText("Next: $after")
                 if (next != null) b.addAction(0, "Log set", broadcast(ctx, ACTION_LOG, 4))
                     .addAction(0, "Skip", broadcast(ctx, ACTION_SKIP_EXERCISE, 7))
             }

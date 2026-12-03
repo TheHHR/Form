@@ -85,6 +85,9 @@ import com.thehhr.form.data.MealEntry
 import com.thehhr.form.data.jsNum
 import com.thehhr.form.data.jsNumber
 import com.thehhr.form.data.jsRound
+import com.thehhr.form.HealthSync
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.ui.semantics.semantics
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -147,6 +150,7 @@ private fun FuelDay(vm: FormStore, date: String, onDate: (String) -> Unit, onLog
                 Macro("Fat", f, targets.f, FormColors.Fats, Modifier.weight(1f))
             }
         }
+        if (vm.device.healthActivity) item { ActivityCard(date) }
         item {
             Card(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -314,3 +318,30 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
     }
 }
 
+/** The day's steps and active calories from Health Connect (phone, watch, Samsung Health…); hidden when there's nothing. */
+@Composable
+private fun ActivityCard(date: String) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var activity by remember(date) { mutableStateOf<HealthSync.Activity?>(null) }
+    // Re-read on every return to the app: steps keep counting while Form is in the background.
+    androidx.lifecycle.compose.LifecycleResumeEffect(date) {
+        val job = scope.launch { activity = HealthSync.activity(ctx, LocalDate.parse(date)) }
+        onPauseOrDispose { job.cancel() }
+    }
+    val a = activity ?: return
+    val parts = listOfNotNull(a.steps?.let { "%,d steps".format(it) }, a.activeKcal?.let { "${jsRound(it)} kcal burned" })
+    if (parts.isEmpty()) return
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Text("Activity", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
+                Text(parts.joinToString(" · "), style = MaterialTheme.typography.titleMediumEmphasized)
+            }
+        }
+    }
+}

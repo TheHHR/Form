@@ -152,6 +152,7 @@ class FormStore private constructor(val app: Application) {
         }
         if (workout != null) Reminders.cancel(app)
         WorkoutTile.refresh(app)
+        if (status == Status.Ready) FormCalendar.sync(this) // not before load: an empty schedule would clear the calendar
     }
 
     fun exercise(id: String): Exercise? = catalog.byId(id)

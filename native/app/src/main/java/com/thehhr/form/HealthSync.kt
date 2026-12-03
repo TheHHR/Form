@@ -4,11 +4,14 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.MealType
 import androidx.health.connect.client.records.NutritionRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.HeightRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -39,6 +42,14 @@ object HealthSync {
         HealthPermission.getReadPermission(WeightRecord::class),
         HealthPermission.getReadPermission(HeightRecord::class),
     )
+    /** Read-only, for the day's activity on Fuel. Kept apart: [permissions] gates the sync switch with containsAll. */
+    val activityPermissions = setOf(
+        HealthPermission.getReadPermission(StepsRecord::class),
+        HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+    )
+
+    /** A null field means no data, or no permission for it (Samsung Health may share steps but not active calories). */
+    data class Activity(val steps: Long?, val activeKcal: Double?)
 
     fun available(ctx: Context) = HealthConnectClient.getSdkStatus(ctx) == HealthConnectClient.SDK_AVAILABLE
     fun permissionContract() = PermissionController.createRequestPermissionResultContract()
@@ -90,6 +101,20 @@ object HealthSync {
 
     fun deleteMeal(store: FormStore, id: String) = run(store) { c ->
         c.deleteRecords(NutritionRecord::class, recordIdsList = emptyList(), clientRecordIdsList = listOf("form-meal-$id"))
+    }
+
+    /** Steps and active calories on [date], merged across apps by Health Connect; null if nothing is readable. */
+    suspend fun activity(ctx: Context, date: LocalDate): Activity? = withContext(Dispatchers.IO) {
+        val granted = granted(ctx)
+        val metrics = buildSet {
+            if (HealthPermission.getReadPermission(StepsRecord::class) in granted) add(StepsRecord.COUNT_TOTAL)
+            if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+        }
+        if (metrics.isEmpty()) return@withContext null
+        runCatching {
+            val r = client(ctx).aggregate(AggregateRequest(metrics, TimeRangeFilter.between(date.atStartOfDay(), date.plusDays(1).atStartOfDay())))
+            Activity(r[StepsRecord.COUNT_TOTAL], r[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories)
+        }.getOrNull()
     }
 
     /** Latest body weight in kg, or null. */

@@ -19,6 +19,18 @@ class DeviceStore(context: Context) {
     var healthEnabled: Boolean
         get() = prefs.getBoolean("health_enabled", false)
         set(v) = prefs.edit().putBoolean("health_enabled", v).apply()
+    /** Show the day's Health Connect steps and active calories on Fuel. */
+    var healthActivity: Boolean
+        get() = prefs.getBoolean("health_activity", false)
+        set(v) = prefs.edit().putBoolean("health_activity", v).apply()
+    /** Keep the on-device "Form" calendar in step with the weekly schedule. */
+    var calendarSync: Boolean
+        get() = prefs.getBoolean("calendar_sync", false)
+        set(v) = prefs.edit().putBoolean("calendar_sync", v).apply()
+    /** What the Form calendar was last written from; unchanged means no rewrite. */
+    var calendarSig: String?
+        get() = prefs.getString("calendar_sig", null)
+        set(v) = prefs.edit().putString("calendar_sig", v).apply()
     /** AI provider + keys (device-only; allowBackup=false keeps them out of cloud backups). */
     var aiConfig: AiConfig
         get() = AiConfig.fromJson(prefs.getString("ai_config", null))
