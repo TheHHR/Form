@@ -461,7 +461,7 @@ private fun FullscreenTimer(vm: FormStore, nav: Nav, w: ActiveWorkout, now: Long
     // Countdowns ride the accent; once rest is over the ring turns to the complement so "go" reads at a glance.
     val ringColor by androidx.compose.animation.animateColorAsState(
         if (clock.kind == "up" || targetId == null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-        MaterialTheme.motionScheme.defaultEffectsSpec(), label = "ring")
+        MaterialTheme.motionScheme.fastEffectsSpec(), label = "ring") // fast: repeated taps must not leave the colour behind the text
     androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(
@@ -480,8 +480,18 @@ private fun FullscreenTimer(vm: FormStore, nav: Nav, w: ActiveWorkout, now: Long
                 ) {
                     val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() },
                         cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                    val p = clock.progress ?: 1f
-                    CircularWavyProgressIndicator(progress = { p }, Modifier.fillMaxSize().padding(6.dp), color = ringColor, stroke = stroke, trackStroke = stroke,
+                    // Counting down: glide linearly between the once-a-second ticks. A tap (skip, log, +30s) jumps far: spring there.
+                    val target = clock.progress ?: 1f
+                    val ring = remember { androidx.compose.animation.core.Animatable(target) }
+                    val jump = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                    val oneSecond = w.rest?.total?.takeIf { it > 0 }?.let { 1f / it } ?: 0f
+                    LaunchedEffect(target) {
+                        val drop = ring.value - target
+                        if (clock.counting && drop > 0f && drop <= oneSecond * 1.5f)
+                            ring.animateTo(target, androidx.compose.animation.core.tween(1000, easing = androidx.compose.animation.core.LinearEasing))
+                        else ring.animateTo(target, jump)
+                    }
+                    CircularWavyProgressIndicator(progress = { ring.value }, Modifier.fillMaxSize().padding(6.dp), color = ringColor, stroke = stroke, trackStroke = stroke,
                         wavelength = 48.dp, amplitude = { 1f })
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(clock.label, style = MaterialTheme.typography.titleLargeEmphasized, color = ringColor)

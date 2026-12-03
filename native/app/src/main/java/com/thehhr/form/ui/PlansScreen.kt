@@ -425,27 +425,13 @@ fun shareText(ctx: android.content.Context, title: String, text: String) {
 /** Header for Routines / Meals: a New menu (create, or import from text). Holding a row starts select-to-share. */
 @Composable
 private fun ListHeader(newLabel: String, onNew: () -> Unit, onImport: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    // M3 Expressive split button: the main part creates in one tap; the arrow opens the other way in (import).
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (menu) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "splitArrow")
-    Box(Modifier.padding(bottom = 16.dp)) {
-        androidx.compose.material3.SplitButtonLayout(
-            leadingButton = {
-                androidx.compose.material3.SplitButtonDefaults.TonalLeadingButton(onClick = onNew) {
-                    Icon(Icons.Rounded.Add, null, Modifier.size(androidx.compose.material3.SplitButtonDefaults.LeadingIconSize))
-                    Spacer(Modifier.width(8.dp)); Text(newLabel)
-                }
-            },
-            trailingButton = {
-                androidx.compose.material3.SplitButtonDefaults.TonalTrailingButton(checked = menu, onCheckedChange = { menu = it },
-                    modifier = Modifier.semantics { contentDescription = "More ways to add" }) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(androidx.compose.material3.SplitButtonDefaults.TrailingIconSize)
-                        .graphicsLayer { rotationZ = turn })
-                }
-            },
-        )
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem(text = { Text("Import from text") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { menu = false; onImport() })
+    // Only two ways in, so both are visible: create (tonal, wide) and import from text.
+    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = onNew, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(newLabel)
+        }
+        androidx.compose.material3.OutlinedButton(onClick = onImport, shapes = ButtonDefaults.shapes()) {
+            Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("Import")
         }
     }
 }

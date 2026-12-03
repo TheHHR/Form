@@ -422,19 +422,34 @@ fun Pill(
     modifier: Modifier = Modifier,
     leadingIcon: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
+    /** Show "+" when off and "✓" when on, so toggling never changes the pill's width (pills around it stay put). */
+    addIcon: Boolean = false,
 ) {
+    // Colours fade (fast) instead of switching, for every pill.
+    val fx = MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>()
+    val container by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, fx, label = "pillBg")
+    val ink by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fx, label = "pillInk")
+    val iconInk by androidx.compose.animation.animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, fx, label = "pillIcon")
     androidx.compose.material3.FilterChip(
         selected = selected, onClick = onClick, label = label, enabled = enabled,
         modifier = LocalPillLookahead.current.let { scope -> if (scope != null) modifier.animateBounds(scope) else modifier }.height(32.dp),
         shape = CircleShape, border = null,
-        leadingIcon = leadingIcon ?: if (selected) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null,
+        leadingIcon = leadingIcon ?: when {
+            addIcon -> ({ androidx.compose.animation.Crossfade(selected, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "pillMark") { on ->
+                Icon(if (on) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(18.dp)) } })
+            selected -> ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) })
+            else -> null
+        },
         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            labelColor = MaterialTheme.colorScheme.onSurface,
-            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = container,
+            labelColor = ink,
+            iconColor = iconInk,
+            selectedContainerColor = container,
+            selectedLabelColor = ink,
+            selectedLeadingIconColor = iconInk,
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             disabledLabelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
             disabledLeadingIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),

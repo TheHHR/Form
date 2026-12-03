@@ -222,14 +222,11 @@ fun EquipmentPicker(vm: FormStore, showTypes: Boolean = true) {
             when (have) { all.toSet() -> "gym"; all.filter { it in HOME }.toSet() -> "home"; setOf("body weight") -> "bw"; else -> "" },
             { when (it) { "gym" -> keep(all.toSet()); "home" -> keep(all.filter { e -> e in HOME }.toSet()); else -> keep(setOf("body weight")) } },
         )
-        if (showTypes) PillLookahead {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                all.forEach { e ->
-                    androidx.compose.runtime.key(e) {
-                        val on = e !in hidden
-                        Pill(on, { keep(if (on) have - e else have + e) }, { Text(jsTitle(e)) })
-                    }
-                }
+        // Fixed-width pills (+ / ✓): a preset or a tap only fades colours; nothing reflows or moves.
+        if (showTypes) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            all.forEach { e ->
+                val on = e !in hidden
+                Pill(on, { keep(if (on) have - e else have + e) }, { Text(jsTitle(e)) }, addIcon = true)
             }
         }
     }

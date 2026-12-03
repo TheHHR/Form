@@ -93,33 +93,25 @@ fun FuelTab(vm: FormStore) {
     var date by rememberSaveable { mutableStateOf(vm.todayKey) }
     var logging by remember { mutableStateOf(false) }
     LaunchedEffect(vm.pendingDestination) { if (vm.pendingDestination == "Fuel:log") { vm.pendingDestination = null; date = vm.todayKey; logging = true } }
-    val isToday = date == vm.todayKey
-    val ld = LocalDate.parse(date)
-    val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.padding(horizontal = 16.dp)) {
-            PeriodNav(if (isToday) "Today" else displayDate(date), "day", { date = ld.minusDays(1).toString() },
-                { date = ld.plusDays(1).toString() }, !isToday, onLabel = { date = vm.todayKey })
-        }
-        // A day change slides the day in from its side, like Progress periods (ISO dates compare as text).
-        androidx.compose.animation.AnimatedContent(date, Modifier.weight(1f), transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
-            (androidx.compose.animation.slideInHorizontally(slide) { it / 4 * dir } + androidx.compose.animation.fadeIn(fade)) togetherWith
-                (androidx.compose.animation.slideOutHorizontally(slide) { -it / 4 * dir } + androidx.compose.animation.fadeOut(fade))
-        }, label = "fuelDay") { d -> FuelDay(vm, d) { logging = true } }
-    }
+    // Changing day keeps the page in place (like Progress): numbers roll and the meal rows animate in and out.
+    FuelDay(vm, date, { date = it }) { logging = true }
     if (logging) LogMealSheet(vm, date, vm.data.history[date] ?: DayLog()) { logging = false }
 }
 
 @Composable
-private fun FuelDay(vm: FormStore, date: String, onLog: () -> Unit) {
+private fun FuelDay(vm: FormStore, date: String, onDate: (String) -> Unit, onLog: () -> Unit) {
     val day = vm.data.history[date] ?: DayLog()
+    val isToday = date == vm.todayKey
+    val ld = LocalDate.parse(date)
     val targets = Fuel.effective(vm.data.profile, vm.data.prefs.units)
     val cals = day.meals.sumOf { it.cals }
     val p = day.meals.sumOf { it.p }; val c = day.meals.sumOf { it.c }; val f = day.meals.sumOf { it.f }
     // No spacedBy: grouped meal rows bring their own 2 dp gap; other items pad themselves.
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
+        item {
+            PeriodNav(if (isToday) "Today" else displayDate(date), "day", { onDate(ld.minusDays(1).toString()) },
+                { onDate(ld.plusDays(1).toString()) }, !isToday, onLabel = { onDate(vm.todayKey) })
+        }
         item {
             // Hero: calories left, with the ring; macros and water as matching tonal tiles below.
             val left = targets.cals - cals
@@ -244,8 +236,8 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
             // Web parity: holding Breakfast / Lunch / Dinner logs a zero "Skipped" entry for that slot.
             ChoiceGroup(Fuel.SLOTS.map { it to it }, slot, { slot = it }, longPressLabel = "Skip this meal", onLongPress = { s ->
                 if (s == "Snacks") return@ChoiceGroup
-                // A slot that already has food can't be skipped; the store says why, and the sheet stays open.
-                if (vm.data.history[date]?.meals.orEmpty().any { it.category == s && !it.isSkipPlaceholder }) { vm.skipMeal(date, s); return@ChoiceGroup }
+                // A slot that already has food can't be skipped: the hold does nothing and the sheet stays open.
+                if (vm.data.history[date]?.meals.orEmpty().any { it.category == s && !it.isSkipPlaceholder }) return@ChoiceGroup
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                 vm.skipMeal(date, s); onClose()
             })

@@ -300,13 +300,14 @@ private fun Bars(values: List<Int>, labels: List<String>, names: List<String>, t
                 values.forEachIndexed { i, v ->
                     val isSel = i == selected
                     val enabled = v > 0
-                    val h = androidx.compose.animation.core.animateFloatAsState(v / max.toFloat(), MaterialTheme.motionScheme.defaultSpatialSpec(), label = "bar").value
+                    // Read in the layout step only (not composition), so a period change re-lays the bars without recomposing them.
+                    val h = androidx.compose.animation.core.animateFloatAsState(v / max.toFloat(), MaterialTheme.motionScheme.fastSpatialSpec(), label = "bar")
                     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     val pressed by interaction.collectIsPressedAsState()
                     val corner by androidx.compose.animation.core.animateIntAsState(if (pressed) 30 else 50, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
                     val squeeze by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "squeeze")
                     val color by androidx.compose.animation.animateColorAsState(if (!enabled) empty else if (isSel) pick else bar,
-                        MaterialTheme.motionScheme.defaultEffectsSpec(), label = "barColor")
+                        MaterialTheme.motionScheme.fastEffectsSpec(), label = "barColor")
                     Column(
                         Modifier.weight(1f).clickable(interaction, indication = null, enabled = enabled, onClickLabel = "Select") { onTap(i) }
                             .semantics { contentDescription = "${names[i]}, $v sets"; this.selected = isSel },
@@ -319,7 +320,8 @@ private fun Bars(values: List<Int>, labels: List<String>, names: List<String>, t
                                     // At least as tall as wide, so an empty or tiny value is a dot, not a sliver.
                                     .layout { m, c ->
                                         val w = c.maxWidth
-                                        val bh = if (enabled) maxOf((chart.toPx() * h).toInt(), w) else w
+                                        // Never shorter than wide; a bar going to zero shrinks to the dot instead of snapping.
+                                        val bh = maxOf((chart.toPx() * h.value).toInt(), w)
                                         val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(w, bh))
                                         layout(w, bh) { p.place(0, 0) }
                                     }
