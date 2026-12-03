@@ -191,13 +191,16 @@ class RestReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     RestNotifier.ACTION_ALARM -> {
-                        FormWidget.updateAll(ctx) // the widget's rest countdown would otherwise run past zero
                         val r = store.workout?.rest
                         if (r?.type == "set") {
                             // Set timer ran out: check the set (which starts the normal rest), then alert.
                             store.whenReady { completeSetTimer(r.endsAt) }
                             RestNotifier.restOver(ctx, store, title = "Set ${(r.setIndex ?: 0) + 1} done")
                         } else RestNotifier.restOver(ctx, store)
+                        // A rest ending changes nothing in the store, so nothing re-posted the live notification: its
+                        // status-bar chip kept saying "Rest" until tapped. Same for the widget's countdown.
+                        store.whenReady { RestNotifier.sync(ctx, this) }
+                        FormWidget.updateAll(ctx)
                     }
                     RestNotifier.ACTION_SET_DONE -> store.whenReady { completeSetTimer() }
                     RestNotifier.ACTION_PAUSE -> store.whenReady { togglePause() }
