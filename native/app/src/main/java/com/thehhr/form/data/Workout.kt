@@ -269,6 +269,40 @@ object WorkoutLogic {
 
     fun clampWeight(v: Double) = min(Limits.WEIGHT, max(0.0, v))
 
+    /** Pausing freezes a running countdown. A rest that already ended is only the set clock now, and is left alone. */
+    fun pause(w: ActiveWorkout, now: Long): ActiveWorkout = if (w.paused) w else w.copy(paused = true, pausedAt = now,
+        rest = w.rest?.let { r -> if (r.pausedRemaining == null && r.endsAt > now) r.copy(pausedRemaining = r.endsAt - now) else r })
+
+    /**
+     * Resuming restarts a frozen countdown. A rest that had ended before the pause stays ended and becomes the set clock:
+     * it used to come back as a 0-second rest (a flash of "Rest", the end beep again, the set clock back at 0).
+     * The up-counting set clock leaves the pause out.
+     */
+    fun resume(w: ActiveWorkout, now: Long): ActiveWorkout {
+        if (!w.paused) return w
+        val at = w.pausedAt ?: now
+        val gap = (now - at).coerceAtLeast(0)
+        fun shift(t: Long) = min(t, at) + gap // started during the pause: counts from the resume
+        val r = w.rest
+        val frozen = r?.pausedRemaining?.takeIf { it > 0 }
+        val ended = r != null && r.type != "set" && frozen == null
+        return w.copy(
+            paused = false, pausedAt = null, pausedAccum = w.pausedAccum + gap,
+            rest = when {
+                r == null || ended -> null
+                frozen != null -> r.copy(endsAt = now + frozen, pausedRemaining = null)
+                else -> r.copy(pausedRemaining = null) // an expired set timer: it completes on its own
+            },
+            setClockFrom = if (ended) shift(r!!.endsAt) else w.setClockFrom?.let(::shift),
+        )
+    }
+
+    /** While paused nothing counts down: a rest started then (a set checked, +30 s) waits, frozen, for Resume. */
+    fun holdIfPaused(w: ActiveWorkout, now: Long): ActiveWorkout {
+        val r = w.rest
+        return if (w.paused && r != null && r.pausedRemaining == null && r.endsAt > now) w.copy(rest = r.copy(pausedRemaining = r.endsAt - now)) else w
+    }
+
     /** One session of a day's training. [start]/[end] (ms) are null for sets logged outside a live workout. */
     data class DaySession(val name: String, val minutes: Int, val sets: Int, val kcal: Double, val start: Long?, val end: Long?)
 

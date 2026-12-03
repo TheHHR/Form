@@ -172,9 +172,12 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
 
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
-    // 4 ticks a second keep countdowns on time (rests don't start on a whole second). Children get `{ now }` and read it
+    // 4 ticks a second keep countdowns on time (rests don't start on a whole second). Children get `clockNow` and read it
     // themselves, so a tick redraws only the clocks, not this whole screen with every card (it did, even under the fullscreen timer).
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(250) } }
+    // Reads the tick (so clocks redraw 4× a second) but returns the real time: right after a state change the last tick
+    // is up to 250 ms old, which drew a rest that had just ended as "Rest 0:01" and a just-started set clock below zero.
+    val clockNow = { maxOf(now, System.currentTimeMillis()) }
     RestCue(vm, w)
 
     Box(Modifier.fillMaxSize()) {
@@ -216,7 +219,7 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
                 )
             }
         }
-        WorkoutBar(vm, w, { now }, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+        WorkoutBar(vm, w, clockNow, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
             onAdd = { nav.push(Route.Library(Pick.Extra)) }, onFinish = { finishing = true }, onTimer = { timerOpen = true })
     }
     // Logged sets open the finished-workout screen; a session with none just ends.
@@ -224,7 +227,7 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
         val summary = vm.finishWorkout()
         if (summary != null && summary.logs.isNotEmpty()) vm.finished = summary else vm.message = "Workout ended. No sets were logged."
     }
-    if (timerOpen) FullscreenTimer(vm, nav, w, { now }, target, onClose = { timerOpen = false }) {
+    if (timerOpen) FullscreenTimer(vm, nav, w, clockNow, target, onClose = { timerOpen = false }) {
         timerOpen = false
         finish()
     }

@@ -466,7 +466,10 @@ class FormStore private constructor(val app: Application) {
 
     private fun routineOf(w: ActiveWorkout) = data.routines.firstOrNull { it.id == w.routineId }
 
-    private fun putWorkout(w: ActiveWorkout?) { workout = w; device.saveWorkout(w); syncOutside() }
+    private fun putWorkout(w: ActiveWorkout?) {
+        val held = w?.let { WorkoutLogic.holdIfPaused(it, System.currentTimeMillis()) }
+        workout = held; device.saveWorkout(held); syncOutside()
+    }
 
     /** Exercises already celebrated this session, so a PR buzzes once, not on every heavier set. */
     private val celebrated = mutableSetOf<String>()
@@ -601,13 +604,7 @@ class FormStore private constructor(val app: Application) {
     fun togglePause() {
         val w = workout ?: return
         val now = System.currentTimeMillis()
-        putWorkout(if (w.paused) {
-            val gap = now - (w.pausedAt ?: now)
-            w.copy(paused = false, pausedAt = null, pausedAccum = w.pausedAccum + gap,
-                rest = w.rest?.let { r -> r.pausedRemaining?.let { r.copy(endsAt = now + it, pausedRemaining = null) } ?: r })
-        } else {
-            w.copy(paused = true, pausedAt = now, rest = w.rest?.let { r -> r.copy(pausedRemaining = (r.endsAt - now).coerceAtLeast(0)) })
-        })
+        putWorkout(if (w.paused) WorkoutLogic.resume(w, now) else WorkoutLogic.pause(w, now))
     }
 
     /** Adds time to the running rest / set countdown; with none running (set clock counting up), starts a short rest. */
@@ -615,7 +612,12 @@ class FormStore private constructor(val app: Application) {
         val w = workout ?: return
         val r = w.rest
         val now = System.currentTimeMillis()
-        if (r != null && (r.pausedRemaining != null || r.endsAt > now)) {
+        // Paused: the time goes on the frozen remainder (adding it to endsAt was lost on resume).
+        if (r?.pausedRemaining != null) {
+            putWorkout(w.copy(rest = r.copy(pausedRemaining = r.pausedRemaining + seconds * 1000L, total = r.total + seconds)))
+            return
+        }
+        if (r != null && r.endsAt > now) {
             putWorkout(w.copy(rest = r.copy(endsAt = maxOf(r.endsAt, now) + seconds * 1000L, total = r.total + seconds)))
             return
         }
