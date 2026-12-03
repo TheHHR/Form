@@ -86,6 +86,11 @@ class FormStore private constructor(val app: Application) {
         syncOutside() // widget and the workout notification follow the new colours now, not at the next set
     }
     val folderName: String get() = vault.folderName()
+    var floatingNav by mutableStateOf(device.floatingNav); private set
+    fun useFloatingNav(on: Boolean) { floatingNav = on; device.floatingNav = on }
+    /** The AI button shows only once a provider and key are set. */
+    var aiReady by mutableStateOf(device.aiConfig.configured); private set
+    fun saveAiConfig(c: com.thehhr.form.data.AiConfig) { device.aiConfig = c; aiReady = c.configured }
 
     /** Completes once the first load attempt ends (check [status] for the result). */
     private val ready = CompletableDeferred<Unit>()

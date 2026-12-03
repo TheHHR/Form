@@ -88,23 +88,25 @@ import com.thehhr.form.data.jsRound
 import com.thehhr.form.HealthSync
 import com.thehhr.form.data.WorkoutLogic
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.ui.semantics.semantics
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun FuelTab(vm: FormStore) {
+fun FuelTab(vm: FormStore, nav: Nav) {
     var date by rememberSaveable { mutableStateOf(vm.todayKey) }
     var logging by remember { mutableStateOf(false) }
-    LaunchedEffect(vm.pendingDestination) { if (vm.pendingDestination == "Fuel:log") { vm.pendingDestination = null; date = vm.todayKey; logging = true } }
+    LaunchedEffect(vm.pendingDestination) { if (vm.pendingDestination == "Home:log") { vm.pendingDestination = null; date = vm.todayKey; logging = true } }
     // Changing day keeps the page in place (like Progress): numbers roll and the meal rows animate in and out.
-    FuelDay(vm, date, { date = it }) { logging = true }
+    FuelDay(vm, nav, date, { date = it }) { logging = true }
     if (logging) LogMealSheet(vm, date, vm.data.history[date] ?: DayLog()) { logging = false }
 }
 
 @Composable
-private fun FuelDay(vm: FormStore, date: String, onDate: (String) -> Unit, onLog: () -> Unit) {
+private fun FuelDay(vm: FormStore, nav: Nav, date: String, onDate: (String) -> Unit, onLog: () -> Unit) {
     val day = vm.data.history[date] ?: DayLog()
     val isToday = date == vm.todayKey
     val ld = LocalDate.parse(date)
@@ -112,11 +114,13 @@ private fun FuelDay(vm: FormStore, date: String, onDate: (String) -> Unit, onLog
     val cals = day.meals.sumOf { it.cals }
     val p = day.meals.sumOf { it.p }; val c = day.meals.sumOf { it.c }; val f = day.meals.sumOf { it.f }
     // No spacedBy: grouped meal rows bring their own 2 dp gap; other items pad themselves.
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp + LocalNavInset.current)) {
         item {
             PeriodNav(if (isToday) "Today" else displayDate(date), "day", { onDate(ld.minusDays(1).toString()) },
                 { onDate(ld.plusDays(1).toString()) }, !isToday, onLabel = { onDate(vm.todayKey) })
         }
+        // Home's first card: the day's training (start today's routine here), then burn and steps when Health Connect is on.
+        item { ActivityCard(vm, nav, date) }
         item {
             // Hero: calories left, with the ring; macros and water as matching tonal tiles below.
             val left = targets.cals - cals
@@ -152,7 +156,6 @@ private fun FuelDay(vm: FormStore, date: String, onDate: (String) -> Unit, onLog
                 Macro("Fat", f, targets.f, FormColors.Fats, Modifier.weight(1f))
             }
         }
-        if (vm.device.healthActivity) item { ActivityCard(vm, date) }
         item {
             Card(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -325,7 +328,8 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
  * workout that day, with steps. A watch's burn inside a workout replaces the estimate when higher, never adds to it.
  */
 @Composable
-private fun ActivityCard(vm: FormStore, date: String) {
+private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
+    val health = vm.device.healthActivity
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val kg = Fuel.weightKg(vm.data.profile, vm.data.prefs.units)
@@ -335,7 +339,7 @@ private fun ActivityCard(vm: FormStore, date: String) {
     var hc by remember { mutableStateOf<HealthSync.Activity?>(null) }
     // Re-read on every return to the app: steps keep counting while Form is in the background.
     androidx.lifecycle.compose.LifecycleResumeEffect(date, windows) {
-        val job = scope.launch { hc = HealthSync.activity(ctx, LocalDate.parse(date), windows) ?: HealthSync.Activity(null, null) }
+        val job = scope.launch { if (health) hc = HealthSync.activity(ctx, LocalDate.parse(date), windows) ?: HealthSync.Activity(null, null) }
         onPauseOrDispose { job.cancel() }
     }
     val during = hc?.during.orEmpty()
@@ -355,9 +359,24 @@ private fun ActivityCard(vm: FormStore, date: String) {
                         Text(" kcal burned", style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                if (health) Column(horizontalAlignment = Alignment.End) {
                     RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
                     Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            // What's left to do today: a paused workout to resume, today's routine to start (until it's been done), or rest.
+            val w = vm.workout
+            val today = date == vm.todayKey
+            val planned = if (today) vm.todaysRoutine() else null
+            when {
+                today && w != null -> DayRow(Icons.Rounded.PlayArrow, w.routineName, if (w.paused) "Paused" else "In progress") {
+                    Button(onClick = { if (w.paused) vm.togglePause() }, shapes = ButtonDefaults.shapes()) { Text("Resume") }
+                }
+                planned != null && sessions.none { it.name == planned.name } -> DayRow(Icons.Rounded.FitnessCenter, planned.name, routineLine(vm, planned)) {
+                    Button(onClick = { startRoutine(vm, planned) }, enabled = planned.items.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text("Start") }
+                }
+                sessions.isEmpty() -> DayRow(Icons.Rounded.Bedtime, "Rest day", if (today) "Nothing scheduled" else "No workout logged") {
+                    if (today) TextButton(onClick = { nav.selectTab(Tab.Plans) }) { Text("Routines") }
                 }
             }
             sessions.forEachIndexed { i, s ->
@@ -376,6 +395,22 @@ private fun ActivityCard(vm: FormStore, date: String) {
                 }
             }
         }
+    }
+}
+
+/** One row of the day card: a tonal shape with an icon, two lines, and an action. */
+@Composable
+private fun DayRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, line: String, action: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie6Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+            Text(title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        Spacer(Modifier.width(8.dp))
+        action()
     }
 }
 

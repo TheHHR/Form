@@ -127,7 +127,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
     val trainedDays = rangeLogs.map { it.date }.distinct().size
     val exerciseCount = rangeLogs.map { it.exerciseId }.distinct().size
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp + LocalNavInset.current)) {
         item { ChoiceGroup(listOf("week" to "Week", "month" to "Month", "year" to "Year"), scope, { scope = it; offset = 0; selected = null }, Modifier.padding(vertical = 8.dp)) }
         item {
             // Header like M3 Expressive health apps: period title with its arrows, one big number, a plain-language line.

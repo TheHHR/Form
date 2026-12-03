@@ -81,16 +81,16 @@ class MainActivity : ComponentActivity() {
         fun handleAction(store: FormStore, intent: Intent?) {
             when (intent?.action) {
                 ACTION_START_TODAY -> {
-                    store.pendingDestination = "Workout"
+                    store.pendingDestination = "Home"
                     store.launch { if (store.whenReady { startToday() } == false) store.message = "Nothing scheduled today. Pick a routine." }
                 }
-                ACTION_OPEN_WORKOUT -> store.pendingDestination = "Workout"
+                ACTION_OPEN_WORKOUT -> store.pendingDestination = "Home"
                 ACTION_START_ROUTINE -> {
-                    store.pendingDestination = "Workout"
+                    store.pendingDestination = "Home"
                     val id = intent.getStringExtra(EXTRA_ROUTINE)
                     store.launch { store.whenReady { data.routines.firstOrNull { it.id == id }?.let(::startWorkout) } }
                 }
-                ACTION_LOG_FOOD -> store.pendingDestination = "Fuel:log"
+                ACTION_LOG_FOOD -> store.pendingDestination = "Home:log"
                 ACTION_OPEN_ROUTINES -> store.pendingDestination = "Plans"
                 ACTION_OPEN_PROGRESS -> store.pendingDestination = "Progress"
                 ACTION_LOG_WATER -> store.launch {

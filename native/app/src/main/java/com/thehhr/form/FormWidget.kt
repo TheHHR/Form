@@ -183,7 +183,7 @@ class FormGlance : GlanceAppWidget() {
             weekSets = week.sumOf(::sets),
             week = days.map { day -> week.filter { it.date == day.toString() }.sumOf(::sets) }, today = back,
             dayLetters = days.map { it.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()) },
-            routines = (d.routines.filter { it.liked }.ifEmpty { d.routines }).filter { it.items.isNotEmpty() }.take(3).map { it.id to it.name },
+            routines = d.routines.filter { it.items.isNotEmpty() }.take(3).map { it.id to it.name },
             status = status, clock = clock, exDone = exDone, exTotal = exTotal, next = nextUp,
             burned = burned, steps = activity?.steps?.takeIf { device.healthActivity },
         )
@@ -423,7 +423,7 @@ private fun Week(d: WidgetData, barMax: Dp) {
     }
 }
 
-/** Tall widget: quick-start rows for liked routines. */
+/** Tall widget: quick-start rows for the first routines. */
 @Composable
 private fun Routines(ctx: Context, d: WidgetData) {
     val c = GlanceTheme.colors

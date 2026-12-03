@@ -47,6 +47,10 @@ class DeviceStore(context: Context) {
     var themeMode: String
         get() = prefs.getString("theme_mode", null)?.takeIf { it in listOf("system", "light", "dark") } ?: "system"
         set(v) = prefs.edit().putString("theme_mode", v).apply()
+    /** Bottom navigation as a floating, icon-only pill. */
+    var floatingNav: Boolean
+        get() = prefs.getBoolean("floating_nav", false)
+        set(v) = prefs.edit().putBoolean("floating_nav", v).apply()
     var dynamicColor: Boolean
         get() = prefs.getBoolean("dynamic_color", false)
         set(v) = prefs.edit().putBoolean("dynamic_color", v).apply()

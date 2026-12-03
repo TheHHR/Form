@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -121,6 +122,16 @@ private object AiSession {
     var photo by mutableStateOf<ByteArray?>(null)
 }
 
+/** The AI coach as a pushed screen (opened from the AI button on the tabs). */
+@Composable
+fun AiScreen(vm: FormStore, nav: Nav) {
+    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    androidx.compose.material3.Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = { FormTopBar("AI", scroll, onBack = nav::pop) },
+    ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { AiTab(vm, nav) } }
+}
+
 @Composable
 fun AiTab(vm: FormStore, nav: Nav) {
     var cfg by remember { mutableStateOf(vm.device.aiConfig) }
@@ -176,7 +187,7 @@ fun AiTab(vm: FormStore, nav: Nav) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (setup) AiSetupSheet(cfg, { setup = false }) { cfg = it; vm.device.aiConfig = it; setup = false }
+    if (setup) AiSetupSheet(cfg, { setup = false }) { cfg = it; vm.saveAiConfig(it); setup = false }
 }
 
 /**
@@ -393,7 +404,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
 
 /** Provider, key, model (and URL for custom). */
 @Composable
-private fun AiSetupSheet(current: AiConfig, onDismiss: () -> Unit, onSave: (AiConfig) -> Unit) {
+internal fun AiSetupSheet(current: AiConfig, onDismiss: () -> Unit, onSave: (AiConfig) -> Unit) {
     var provider by remember { mutableStateOf(current.provider.ifEmpty { "openrouter" }) }
     var keys by remember { mutableStateOf(current.keys) }
     var models by remember { mutableStateOf(current.models) }

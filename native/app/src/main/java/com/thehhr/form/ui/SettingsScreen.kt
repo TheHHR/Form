@@ -89,6 +89,11 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
                 }
             }
             item { AccentPicker(vm) }
+            item {
+                Box(Modifier.padding(top = 12.dp)) {
+                    SwitchItem(0, 1, "Floating navigation bar", "Icon-only pill instead of the bar", vm.floatingNav) { vm.useFloatingNav(it) }
+                }
+            }
 
             item { SectionTitle("Units") }
             item {
@@ -143,6 +148,9 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
                 item { TargetItem(vm, i, targets.size, key, name, unit, eff[key], calc[key]) }
             }
 
+            item { SectionTitle("AI") }
+            item { AiItem(vm) }
+
             item { SectionTitle("Data") }
             item {
                 GroupedItem(0, 1, supporting = { Text(vm.folderName.ifEmpty { "—" }) },
@@ -152,6 +160,17 @@ fun SettingsScreen(vm: FormStore, nav: Nav) {
             item { AboutItems() }
         }
     }
+}
+
+/** AI provider setup; once configured, the AI button shows on the main screen. */
+@Composable
+private fun AiItem(vm: FormStore) {
+    var open by remember { mutableStateOf(false) }
+    val c = vm.device.aiConfig
+    GroupedItem(0, 1, onClick = { open = true }, supporting = {
+        Text(if (vm.aiReady) "${com.thehhr.form.data.AiConfig.PROVIDERS[c.provider]?.first ?: "Custom"} · ${c.model}" else "Set up a provider to show the AI button")
+    }) { Text("AI provider") }
+    if (open) AiSetupSheet(c, onDismiss = { open = false }) { vm.saveAiConfig(it); open = false }
 }
 
 /** Daily target slider: follows the calculated value (Auto) until moved (Custom); "Use calculated" clears the override. */

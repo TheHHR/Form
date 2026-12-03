@@ -116,7 +116,7 @@ private fun RoutineList(vm: FormStore, nav: Nav) {
     androidx.activity.compose.BackHandler(selecting) { selecting = false; picked = emptySet() }
     LaunchedEffect(picked) { if (picked.isEmpty()) selecting = false } // unticking the last row ends selection
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, if (selecting) 96.dp else 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, if (selecting) 96.dp else 24.dp + LocalNavInset.current)) {
             item { ListHeader("New routine", { creating = true }, { importing = true }) }
             if (routines.isEmpty()) item {
                 OutlinedButton(onClick = vm::loadDefaultRoutines, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Load Push / Pull / Legs") }
@@ -127,14 +127,12 @@ private fun RoutineList(vm: FormStore, nav: Nav) {
                     i, routines.size, modifier = Modifier.animateItem(),
                     onClick = { if (selecting) picked = if (on) picked - r.id else picked + r.id else nav.push(Route.RoutineEdit(r.id)) },
                     onLongClick = { if (!selecting) { selecting = true; picked = setOf(r.id) } }, // hold to start selecting (to share)
-                    leading = { if (selecting) androidx.compose.material3.Checkbox(on, null) else RoutineBadge(r, i) },
-                    supporting = {
-                        val mins = com.thehhr.form.data.WorkoutLogic.minMinutes(r, vm.data.prefs)
-                        Text((if (mins > 0) "Over $mins min${if (mins == 1) "" else "s"} · " else "") +
-                            r.items.take(4).joinToString { exTitle(vm.exercise(it.exerciseId)) } + if (r.items.size > 4) "…" else "",
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    leading = if (selecting) ({ androidx.compose.material3.Checkbox(on, null) }) else null,
+                    supporting = { Text(routineLine(vm, r)) },
+                    trailing = {
+                        if (!selecting) FilledTonalButton(onClick = { startRoutine(vm, r) }, enabled = r.items.isNotEmpty(),
+                            shapes = ButtonDefaults.shapes()) { Text("Start") }
                     },
-                    trailing = { if (!selecting) LikeButton(r.liked) { vm.saveRoutine(r.copy(liked = !r.liked)) } },
                 ) { Text(r.name, style = MaterialTheme.typography.titleMedium) }
             }
         }
@@ -151,13 +149,15 @@ private fun RoutineList(vm: FormStore, nav: Nav) {
     if (importing) ImportDialog("routines", "## Push\n0025 3 * 8\n0314 4 * 12", { importing = false }) { t, replace -> vm.importRoutines(t, replace) }
 }
 
-/** Each routine gets its own expressive shape so the list scans at a glance. */
-@Composable
-private fun RoutineBadge(r: Routine, index: Int) {
-    val shapes = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pentagon, MaterialShapes.Gem, MaterialShapes.SoftBurst)
-    Box(Modifier.size(44.dp).clip(shapes[index % shapes.size].toShape()).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-        Text("${r.items.size}", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.onSecondaryContainer)
-    }
+/** "11 exercises · Over 60 mins": the routine's size and its time with rests. */
+fun routineLine(vm: FormStore, r: Routine): String {
+    val mins = com.thehhr.form.data.WorkoutLogic.minMinutes(r, vm.data.prefs)
+    return "${r.items.size} exercise${if (r.items.size == 1) "" else "s"}" + if (mins > 0) " · Over $mins min${if (mins == 1) "" else "s"}" else ""
+}
+
+/** Starts [r], unless a workout is already going (one at a time). */
+fun startRoutine(vm: FormStore, r: Routine) {
+    if (vm.workout != null) vm.message = "Finish or resume ${vm.workout?.routineName} first" else vm.startWorkout(r)
 }
 
 @Composable
@@ -180,7 +180,7 @@ private fun WeekSchedule(vm: FormStore) {
     val start = vm.data.prefs.weekStart
     val todayDow = java.time.LocalDate.now().dayOfWeek.value % 7
     val days = (0..6).map { (start + it) % 7 }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp + LocalNavInset.current)) {
         itemsIndexed(days) { i, day ->
             var open by remember { mutableStateOf(false) }
             val routine = vm.data.schedule[day]?.let { id -> vm.data.routines.firstOrNull { it.id == id } }
@@ -215,7 +215,7 @@ private fun MealLibrary(vm: FormStore) {
     androidx.activity.compose.BackHandler(selecting) { selecting = false; picked = emptySet() }
     LaunchedEffect(picked) { if (picked.isEmpty()) selecting = false } // unticking the last row ends selection
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, if (selecting) 96.dp else 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, if (selecting) 96.dp else 24.dp + LocalNavInset.current)) {
             item {
                 ListHeader("New meal", { editing = Meal(id = "custom_${System.currentTimeMillis()}", name = "") }, { importing = true })
             }
@@ -297,7 +297,6 @@ fun RoutineEditorScreen(vm: FormStore, nav: Nav, id: String) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             FormTopBar(routine.name, scroll, subtitle = "${routine.items.size} exercises", onBack = nav::pop) {
-                LikeButton(routine.liked) { edit { it.copy(liked = !it.liked) } }
                 IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename routine") }
                 IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Delete routine") }
             }

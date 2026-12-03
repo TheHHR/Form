@@ -1,10 +1,11 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.thehhr.form.ui
 
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 import android.content.Context
 import android.media.AudioManager
@@ -89,71 +90,20 @@ import com.thehhr.form.data.SetRow
 import com.thehhr.form.data.WorkoutLogic
 import kotlinx.coroutines.delay
 
+/**
+ * The running workout, over the tabs. Pausing closes it into the resume button on the tabs; Back pauses too, since this
+ * screen only exists while the clock runs. Finishing ends it and opens the summary.
+ */
 @Composable
-fun WorkoutTab(vm: FormStore, nav: Nav) {
-    val w = vm.workout
-    // Starting or finishing a workout cross-fades between the two screens.
-    androidx.compose.animation.Crossfade(w == null, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "workout") { idle ->
-        val cur = vm.workout
-        if (idle || cur == null) StartWorkout(vm, nav) else ActiveWorkoutView(vm, nav, cur)
-    }
-    vm.finished?.let { WorkoutSummarySheet(vm, it) }
-}
-
-@Composable
-private fun StartWorkout(vm: FormStore, nav: Nav) {
-    val today = vm.todaysRoutine()
-    val routines = vm.data.routines.filter { it.liked }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp)) {
-        item {
-            Card(
-                Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            ) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Today", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
-                            Text(today?.name ?: "Rest day", style = MaterialTheme.typography.headlineMediumEmphasized)
-                            Text(
-                                if (today != null) "${today.items.size} exercises" else "Nothing scheduled. Start any routine, or plan your week.",
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        // With a routine today the ▶ badge is a real button (it looked like one); on a rest day it's decoration.
-                        if (today != null) androidx.compose.material3.FilledIconButton(
-                            onClick = { vm.startWorkout(today) }, enabled = today.items.isNotEmpty(), modifier = Modifier.size(72.dp),
-                            shapes = IconButtonDefaults.shapes(shape = MaterialShapes.Cookie9Sided.toShape(), pressedShape = MaterialShapes.Cookie4Sided.toShape()),
-                        ) { Icon(Icons.Rounded.PlayArrow, "Start ${today.name}", Modifier.size(32.dp)) }
-                        else Box(
-                            Modifier.size(72.dp).clip(MaterialShapes.Sunny.toShape()).background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Timer, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary) }
-                    }
-                    if (today != null) Button(
-                        onClick = { vm.startWorkout(today) }, enabled = today.items.isNotEmpty(), shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = ButtonDefaults.MediumContainerHeight),
-                        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
-                    ) { Text("Start workout", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)) }
-                }
-            }
-        }
-        item {
-            OutlinedButton(onClick = { nav.push(Route.Library()) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                Icon(Icons.Rounded.Search, null); Spacer(Modifier.width(8.dp)); Text("Browse exercises")
-            }
-        }
-        item { SectionTitle("Liked routines", action = { TextButton(onClick = { nav.selectTab(Tab.Plans) }) { Text("All routines") } }) }
-        if (routines.isEmpty()) item { EmptyNote("No favorite routines") }
-        itemsIndexed(routines, key = { _, r -> r.id }) { i, r ->
-            GroupedItem(
-                i, routines.size,
-                supporting = { Text("${r.items.size} exercises") },
-                trailing = {
-                    FilledTonalButton(onClick = { vm.startWorkout(r) }, enabled = r.items.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text("Start") }
-                },
-            ) { Text(r.name, style = MaterialTheme.typography.titleMedium) }
-        }
+fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout) {
+    androidx.activity.compose.BackHandler { vm.togglePause() }
+    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        androidx.compose.material3.Scaffold(
+            modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.systemBars,
+            topBar = { FormTopBar(w.routineName, scroll) },
+        ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { ActiveWorkoutView(vm, nav, w) } }
     }
 }
 

@@ -38,6 +38,13 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -79,15 +86,13 @@ sealed interface Route {
     data class Detail(val id: String) : Route
     data class RoutineEdit(val id: String) : Route
     data object Settings : Route
+    data object Ai : Route
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {
-    Progress("Progress", Icons.Rounded.Insights),
-    Fuel("Fuel", Icons.Rounded.Restaurant),
-    Workout("Workout", Icons.Rounded.FitnessCenter),
+    Home("Home", Icons.Rounded.Home),
     Plans("Plans", Icons.Rounded.CalendarMonth),
-    Ai("AI", Icons.Rounded.AutoAwesome),
-
+    Progress("Progress", Icons.Rounded.Insights),
 }
 
 /** Simple back stack of full-screen routes above the tabs. */
@@ -141,7 +146,7 @@ fun FolderPicker(vm: FormStore, content: @Composable (launch: () -> Unit) -> Uni
 
 @Composable
 private fun MainScreen(vm: FormStore) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Workout) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val nav = vm.nav // process-level, so rotation or activity recreation keeps the open screen (and library search)
     nav.selectTab = { tab = it }
     val snackbar = remember { SnackbarHostState() }
@@ -152,7 +157,7 @@ private fun MainScreen(vm: FormStore) {
     LaunchedEffect(vm.pendingDestination) {
         val dest = vm.pendingDestination ?: return@LaunchedEffect
         Tab.entries.firstOrNull { it.name == dest.substringBefore(':') }?.let { nav.stack.clear(); tab = it }
-        if (!dest.contains(':')) vm.pendingDestination = null // "Fuel:log" is consumed by the Fuel tab
+        if (!dest.contains(':')) vm.pendingDestination = null // "Home:log" is consumed by the Home tab
     }
     // Predictive back: the back gesture scrubs the pop transition (the screen below peeks in); release commits it.
     val current = nav.stack.lastOrNull()
@@ -200,6 +205,7 @@ private fun MainScreen(vm: FormStore) {
                     is Route.Detail -> ExerciseDetailScreen(vm, nav, top.id)
                     is Route.RoutineEdit -> RoutineEditorScreen(vm, nav, top.id)
                     Route.Settings -> SettingsScreen(vm, nav)
+                    Route.Ai -> AiScreen(vm, nav)
                 }
                 SwipeSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
             }
@@ -207,57 +213,99 @@ private fun MainScreen(vm: FormStore) {
     }
 }
 
+/** Bottom room the tab lists leave for the FABs (and the floating nav pill), so their last row is never covered. */
+val LocalNavInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
 @Composable
 private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackbar: SnackbarHostState) {
     val w = vm.workout
-    Scaffold(
-        bottomBar = {
-            ShortNavigationBar {
-                Tab.entries.forEach { t ->
-                    ShortNavigationBarItem(
-                        selected = tab == t, onClick = { onTab(t) },
-                        icon = { Icon(t.icon, null) }, label = { Text(t.label) },
-                    )
+    val floating = vm.floatingNav
+    // The running workout covers the tabs; pausing closes it into the resume button (see ActiveWorkoutScreen).
+    val workoutOpen = w != null && !w.paused
+    val navBars = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            bottomBar = {
+                if (!floating) ShortNavigationBar {
+                    Tab.entries.forEach { t ->
+                        ShortNavigationBarItem(selected = tab == t, onClick = { onTab(t) }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
+                    }
                 }
-            }
-        },
-        snackbarHost = { SwipeSnackbarHost(snackbar) },
-    ) { pad ->
-        // Same slide as the Plans sections: the new tab comes in from the side of the tapped item. Each page carries its
-        // own top bar, so the bar and its list move together and a collapsed bar never sits over a list back at the top.
-        val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
-        val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-        AnimatedContent(
-            tab, Modifier.padding(bottom = pad.calculateBottomPadding()).fillMaxSize(), label = "tab",
-            transitionSpec = {
-                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                (slideInHorizontally(slide) { it / 4 * dir } + fadeIn(fade)) togetherWith (slideOutHorizontally(slide) { -it / 4 * dir } + fadeOut(fade))
             },
-        ) { t ->
-            val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-            Scaffold(
-                modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-                contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.statusBars,
-                topBar = {
-                    FormTopBar(
-                        title = if (t == Tab.Workout && w != null) w.routineName else t.label,
-                        scroll = scroll,
-                        actions = {
-                            IconButton(onClick = { nav.push(Route.Settings) }) { Icon(Icons.Rounded.Settings, "Settings") }
+            snackbarHost = { SwipeSnackbarHost(snackbar, Modifier.padding(bottom = if (floating) 80.dp else 0.dp)) },
+        ) { pad ->
+            val bottom = pad.calculateBottomPadding()
+            // Same slide as the Plans sections: the new tab comes in from the side of the tapped item. Each page carries its
+            // own top bar, so the bar and its list move together and a collapsed bar never sits over a list back at the top.
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            androidx.compose.runtime.CompositionLocalProvider(LocalNavInset provides 88.dp + if (floating) navBars else 0.dp) {
+                AnimatedContent(
+                    tab, Modifier.padding(bottom = bottom).fillMaxSize(), label = "tab",
+                    transitionSpec = {
+                        val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        (slideInHorizontally(slide) { it / 4 * dir } + fadeIn(fade)) togetherWith (slideOutHorizontally(slide) { -it / 4 * dir } + fadeOut(fade))
+                    },
+                ) { t ->
+                    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+                    Scaffold(
+                        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+                        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.statusBars,
+                        topBar = {
+                            FormTopBar(title = t.label, scroll = scroll, actions = {
+                                IconButton(onClick = { nav.push(Route.Library()) }) { Icon(Icons.Rounded.Search, "Search exercises") }
+                                IconButton(onClick = { nav.push(Route.Settings) }) { Icon(Icons.Rounded.Settings, "Settings") }
+                            })
                         },
-                    )
-                },
-            ) { inner ->
-                Box(Modifier.padding(top = inner.calculateTopPadding()).fillMaxSize()) {
-                    when (t) {
-                        Tab.Workout -> WorkoutTab(vm, nav)
-                        Tab.Plans -> PlansTab(vm, nav)
-                        Tab.Ai -> AiTab(vm, nav)
-                        Tab.Fuel -> FuelTab(vm)
-                        Tab.Progress -> ProgressTab(vm, nav)
+                    ) { inner ->
+                        Box(Modifier.padding(top = inner.calculateTopPadding()).fillMaxSize()) {
+                            when (t) {
+                                Tab.Home -> FuelTab(vm, nav)
+                                Tab.Plans -> PlansTab(vm, nav)
+                                Tab.Progress -> ProgressTab(vm, nav)
+                            }
+                        }
                     }
                 }
             }
+            // FABs share one row: resume on the left, AI on the right, the floating nav pill (when on) between them.
+            Box(Modifier.fillMaxSize().padding(bottom = if (floating) navBars else bottom).padding(16.dp)) {
+                if (floating) FloatingNav(tab, onTab, Modifier.align(Alignment.BottomCenter))
+                androidx.compose.animation.AnimatedVisibility(w != null && w.paused, Modifier.align(Alignment.BottomStart),
+                    enter = androidx.compose.animation.scaleIn() + fadeIn(), exit = androidx.compose.animation.scaleOut() + fadeOut()) {
+                    androidx.compose.material3.FloatingActionButton(onClick = vm::togglePause,
+                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.semantics { contentDescription = "Resume ${w?.routineName ?: "workout"}" }) {
+                        Icon(Icons.Rounded.PlayArrow, null)
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(vm.aiReady && !workoutOpen, Modifier.align(Alignment.BottomEnd),
+                    enter = androidx.compose.animation.scaleIn() + fadeIn(), exit = androidx.compose.animation.scaleOut() + fadeOut()) {
+                    androidx.compose.material3.FloatingActionButton(onClick = { nav.push(Route.Ai) }) { Icon(Icons.Rounded.AutoAwesome, "AI coach") }
+                }
+            }
+        }
+        // The running workout sits above the tabs and their bar; a pushed screen (add exercise, details) sits above it.
+        androidx.compose.animation.AnimatedVisibility(workoutOpen,
+            enter = androidx.compose.animation.slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } + fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } + fadeOut()) {
+            vm.workout?.let { ActiveWorkoutScreen(vm, nav, it) }
+        }
+        vm.finished?.let { WorkoutSummarySheet(vm, it) }
+    }
+}
+
+/** Floating navigation: the tabs as an icon-only pill (Settings > Floating navigation bar). */
+@Composable
+private fun FloatingNav(tab: Tab, onTab: (Tab) -> Unit, modifier: Modifier) {
+    androidx.compose.material3.HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
+        Tab.entries.forEach { t ->
+            androidx.compose.material3.FilledIconToggleButton(
+                checked = tab == t, onCheckedChange = { onTab(t) },
+                colors = androidx.compose.material3.IconButtonDefaults.filledIconToggleButtonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                shapes = androidx.compose.material3.IconButtonDefaults.toggleableShapes(),
+                modifier = Modifier.size(48.dp),
+            ) { Icon(t.icon, t.label) }
         }
     }
 }
