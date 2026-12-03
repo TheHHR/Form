@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -62,18 +63,37 @@ fun SliderItem(
     step: Double,
     format: (Double) -> String,
     footer: (@Composable () -> Unit)? = null,
+    /** Slider only, no − / + (onboarding, where the page must fit one screen). */
+    compact: Boolean = false,
     onSet: (Double) -> Unit,
 ) {
     val lo = minOf(range.start, value)
     val hi = maxOf(range.endInclusive, value)
     fun snap(x: Double) = (Math.round(x / step) * step).let { Math.round(it * 100) / 100.0 }.coerceIn(lo, hi)
     var v by remember(value) { mutableDoubleStateOf(value) }
+    if (compact) {
+        // One line: title · slider · value, so a page of these fits a phone screen.
+        GroupedItem(index, count, supporting = footer) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(title, Modifier.width(96.dp), maxLines = 2) // fixed, so the sliders line up row to row
+                Slider(
+                    value = v.toFloat(), onValueChange = { v = snap(it.toDouble()) },
+                    onValueChangeFinished = { if (v != value) onSet(v) },
+                    valueRange = lo.toFloat()..hi.toFloat(),
+                    modifier = Modifier.weight(1f).semantics { contentDescription = title },
+                )
+                Text(format(v), Modifier.widthIn(min = 56.dp), style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = MaterialTheme.colorScheme.primary, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+        }
+        return
+    }
     GroupedItem(
         index, count,
         supporting = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onSet(snap(v - step)) }, enabled = v > lo, shapes = IconButtonDefaults.shapes()) {
+                    if (!compact) IconButton(onClick = { onSet(snap(v - step)) }, enabled = v > lo, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.Remove, "Decrease $title")
                     }
                     Slider(
@@ -82,7 +102,7 @@ fun SliderItem(
                         valueRange = lo.toFloat()..hi.toFloat(),
                         modifier = Modifier.weight(1f).semantics { contentDescription = title },
                     )
-                    IconButton(onClick = { onSet(snap(v + step)) }, enabled = v < hi, shapes = IconButtonDefaults.shapes()) {
+                    if (!compact) IconButton(onClick = { onSet(snap(v + step)) }, enabled = v < hi, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Rounded.Add, "Increase $title")
                     }
                 }
@@ -93,6 +113,34 @@ fun SliderItem(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f))
             Text(format(v), style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/**
+ * A choice from a short ordered list as a stepped slider (one stop per option), in the compact one-line layout,
+ * with the picked option explained underneath. A stored value that isn't one of the options snaps to the nearest.
+ */
+@Composable
+fun StopSliderItem(index: Int, count: Int, title: String, options: List<Pair<Double, Pair<String, String>>>, value: Double, onPick: (Double) -> Unit) {
+    val sorted = options.sortedBy { it.first }
+    val at = sorted.indices.minBy { kotlin.math.abs(sorted[it].first - value) }
+    fun label(i: Int) = sorted[i.coerceIn(sorted.indices)].second
+    var i by remember(value) { androidx.compose.runtime.mutableIntStateOf(at) }
+    GroupedItem(index, count, supporting = {
+        val l = label(i)
+        Text(listOf(l.first.substringAfter(" · ", ""), l.second).filter(String::isNotEmpty).joinToString(" · "))
+    }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, Modifier.width(80.dp), maxLines = 2)
+            Slider(
+                value = i.toFloat(), onValueChange = { i = Math.round(it).coerceIn(sorted.indices) },
+                onValueChangeFinished = { if (sorted[i].first != value) onPick(sorted[i].first) },
+                valueRange = 0f..sorted.lastIndex.toFloat(), steps = (sorted.size - 2).coerceAtLeast(0),
+                modifier = Modifier.weight(1f).semantics { contentDescription = title },
+            )
+            Text(label(i).first.substringBefore(" · "), Modifier.widthIn(min = 72.dp), style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.primary, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 2)
         }
     }
 }
@@ -145,7 +193,7 @@ val PROTEIN = listOf(
 
 /** Body sliders shared by Settings and the setup screens: age, height, current and goal weight. */
 @Composable
-fun BodySliders(vm: FormStore) {
+fun BodySliders(vm: FormStore, compact: Boolean = false) {
     val profile = vm.data.profile
     val units = vm.data.prefs.units
     val ftIn = units.height == "ftin"
@@ -154,22 +202,22 @@ fun BodySliders(vm: FormStore) {
     val wRange = if (lb) 80.0..440.0 else 35.0..200.0
     val wStep = if (lb) 1.0 else 0.5
     Column {
-        SliderItem(0, 4, "Age", profile.age, 13.0..90.0, 1.0, { "${num(it)} yr" }) { vm.setProfile(vm.data.profile.copy(age = it)) }
-        SliderItem(1, 4, "Height", profile.heightCm, if (ftIn) 48.0..87.0 else 120.0..220.0, 1.0, { heightText(it, ftIn) }) {
+        SliderItem(0, 4, "Age", profile.age, 13.0..90.0, 1.0, { "${num(it)} yr" }, compact = compact) { vm.setProfile(vm.data.profile.copy(age = it)) }
+        SliderItem(1, 4, "Height", profile.heightCm, if (ftIn) 48.0..87.0 else 120.0..220.0, 1.0, { heightText(it, ftIn) }, compact = compact) {
             vm.setProfile(vm.data.profile.copy(heightCm = it))
         }
-        SliderItem(2, 4, "Current weight", profile.currentWeight, wRange, wStep, { "${num(it)} $w" }) { vm.setProfile(vm.data.profile.copy(currentWeight = it)) }
-        SliderItem(3, 4, "Goal weight", profile.goalWeight, wRange, wStep, { "${num(it)} $w" }) { vm.setProfile(vm.data.profile.copy(goalWeight = it)) }
+        SliderItem(2, 4, "Current weight", profile.currentWeight, wRange, wStep, { "${num(it)} $w" }, compact = compact) { vm.setProfile(vm.data.profile.copy(currentWeight = it)) }
+        SliderItem(3, 4, "Goal weight", profile.goalWeight, wRange, wStep, { "${num(it)} $w" }, compact = compact) { vm.setProfile(vm.data.profile.copy(goalWeight = it)) }
     }
 }
 
 /** Rest-time sliders (prefs clamp them to 30–300 s). */
 @Composable
-fun RestSliders(vm: FormStore, first: Int, count: Int) {
+fun RestSliders(vm: FormStore, first: Int, count: Int, compact: Boolean = false) {
     val prefs = vm.data.prefs
     fun mmss(s: Double) = Math.round(s).toInt().let { if (it < 60) "$it s" else "%d:%02d".format(it / 60, it % 60) }
-    SliderItem(first, count, "Rest between sets", prefs.restBetweenSets, 30.0..300.0, 5.0, ::mmss) { vm.setPrefs(vm.data.prefs.copy(restBetweenSets = it)) }
-    SliderItem(first + 1, count, "Rest between exercises", prefs.restBetweenExercises, 30.0..300.0, 5.0, ::mmss) { vm.setPrefs(vm.data.prefs.copy(restBetweenExercises = it)) }
+    SliderItem(first, count, if (compact) "Between sets" else "Rest between sets", prefs.restBetweenSets, 30.0..300.0, 5.0, ::mmss, compact = compact) { vm.setPrefs(vm.data.prefs.copy(restBetweenSets = it)) }
+    SliderItem(first + 1, count, if (compact) "Between exercises" else "Rest between exercises", prefs.restBetweenExercises, 30.0..300.0, 5.0, ::mmss, compact = compact) { vm.setPrefs(vm.data.prefs.copy(restBetweenExercises = it)) }
 }
 
 /** Quick equipment presets, by what people tend to have. */
@@ -180,7 +228,7 @@ private val HOME = setOf("body weight", "dumbbell", "band", "resistance band", "
  * AI routines (stored as `hidden-equipment`). At least one type always stays on.
  */
 @Composable
-fun EquipmentPicker(vm: FormStore) {
+fun EquipmentPicker(vm: FormStore, showTypes: Boolean = true) {
     val all = vm.catalog.equipmentOptions
     val hidden = vm.data.prefs.hiddenEquipment.toSet()
     fun keep(have: Set<String>) {
@@ -194,7 +242,7 @@ fun EquipmentPicker(vm: FormStore) {
             when (have) { all.toSet() -> "gym"; all.filter { it in HOME }.toSet() -> "home"; setOf("body weight") -> "bw"; else -> "" },
             { when (it) { "gym" -> keep(all.toSet()); "home" -> keep(all.filter { e -> e in HOME }.toSet()); else -> keep(setOf("body weight")) } },
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (showTypes) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             all.forEach { e ->
                 val on = e !in hidden
                 Pill(on, { keep(if (on) have - e else have + e) }, { Text(jsTitle(e)) })

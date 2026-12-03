@@ -115,19 +115,18 @@ fun FormApp(vm: FormStore) {
     FormTheme(accent = if (vm.status == Status.Ready) vm.data.prefs.accent else vm.device.lastAccent, dark = dark, dynamic = vm.dynamicColor) {
         // Surface so the background colour animates with the theme too.
         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            // Each slot renders its own state, so an outgoing slot never builds a second MainScreen.
-            Crossfade(vm.status, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "status") { s ->
-                when (s) {
-                    Status.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
-                    Status.NeedsFolder -> OnboardingScreen(vm)
-                    is Status.Error -> OnboardingScreen(vm, error = s.message)
-                    Status.Ready -> {
-                        // New users finish the welcome (body, goal, equipment, look) before the tabs.
-                        var setup by remember { mutableStateOf(!vm.device.onboarded) }
-                        Crossfade(setup, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "setup") { open ->
-                            if (open) SetupScreen(vm) { setup = false } else MainScreen(vm)
-                        }
-                    }
+            // One welcome flow covers intro, folder and setup, so it stays put while the vault loads under it; the tabs
+            // only appear once onboarding is done. Each slot renders its own state (never a second MainScreen).
+            val screen = when {
+                vm.onboarded && vm.status == Status.Ready -> "main"
+                vm.onboarded && vm.status == Status.Loading -> "loading"
+                else -> "welcome"
+            }
+            Crossfade(screen, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "status") { sc ->
+                when (sc) {
+                    "main" -> MainScreen(vm)
+                    "loading" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
+                    else -> WelcomeScreen(vm)
                 }
             }
         }

@@ -16,6 +16,8 @@ import java.io.IOException
  * in-place upgrade keeps the folder grant and nothing needs re-picking.
  */
 class SafVault(private val context: Context) {
+    companion object { const val LOCAL_TAKEN = "local_taken" }
+
     private val prefs = context.getSharedPreferences("saf_vault", Context.MODE_PRIVATE)
     private val resolver get() = context.contentResolver
 
@@ -92,12 +94,31 @@ class SafVault(private val context: Context) {
         return stream.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
-    fun write(name: String, text: String) {
-        val doc = if (local) findLocal(name) ?: resolver.insert(localFiles, ContentValues().apply {
+    /**
+     * Creates [name] in Documents/Form. If Android renames it ("config (1).md"), a file of that name is already there
+     * but belongs to an earlier install (cleared data or reinstall) and is invisible to us: undo, leave local mode, and
+     * throw [LOCAL_TAKEN] so the user opens the folder with the picker instead of getting a second vault beside it.
+     */
+    private fun createLocal(name: String): Uri {
+        val uri = resolver.insert(localFiles, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "text/markdown")
             put(MediaStore.MediaColumns.RELATIVE_PATH, localDir)
-        }) ?: throw IOException("Can't create $name") else {
+        }) ?: throw IOException("Can't create $name")
+        val actual = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        if (actual != null && actual != name) {
+            runCatching { resolver.delete(uri, null, null) }
+            prefs.edit().putBoolean("local", false).apply()
+            throw IOException(LOCAL_TAKEN)
+        }
+        return uri
+    }
+
+    /** Before a new local vault is written: claim config.md, failing with [LOCAL_TAKEN] if an older install's files are there. */
+    fun claimLocal() { if (local && findLocal("config.md") == null) createLocal("config.md") }
+
+    fun write(name: String, text: String) {
+        val doc = if (local) findLocal(name) ?: createLocal(name) else {
             val tree = requireTree()
             findChild(tree, name)
                 ?: DocumentsContract.createDocument(resolver, rootDoc(tree), "text/markdown", name)

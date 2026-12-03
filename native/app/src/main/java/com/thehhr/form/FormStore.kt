@@ -65,6 +65,9 @@ class FormStore private constructor(val app: Application) {
     lateinit var format: VaultFormat; private set
 
     var status by mutableStateOf<Status>(Status.Loading); private set
+    /** Welcome finished (or not needed: the picked folder already had Form data). Drives welcome vs. tabs. */
+    var onboarded by mutableStateOf(device.onboarded); private set
+    fun finishOnboarding() { device.onboarded = true; onboarded = true }
     var data by mutableStateOf(VaultData()); private set
     // Restored straight away so rest +30s / skip from the notification work before the vault loads.
     var workout by mutableStateOf(device.loadWorkout()?.takeIf { System.currentTimeMillis() - it.startedAt < 18 * 3600_000L }); private set
@@ -163,6 +166,7 @@ class FormStore private constructor(val app: Application) {
         try {
             val texts = withContext(Dispatchers.IO) { VaultFile.entries.associateWith { vault.read(it.fileName) } }
             if (texts.values.all { it == null }) {
+                withContext(Dispatchers.IO) { vault.claimLocal() }
                 data = VaultData(routines = Defaults.routines, meals = Defaults.meals)
                 catalog.setCustoms(emptyList())
                 VaultFile.entries.forEach { onDisk[it] = null; save(it) }
@@ -170,6 +174,7 @@ class FormStore private constructor(val app: Application) {
             } else {
                 data = parse(texts)
                 onDisk.putAll(texts)
+                if (!onboarded) finishOnboarding() // existing data: its settings are already set up, skip the setup pages
                 val missing = texts.filterValues { it == null }.keys
                 if (missing.isNotEmpty()) message = "Missing: ${missing.joinToString { it.fileName }}. Check your vault folder."
             }
@@ -179,7 +184,12 @@ class FormStore private constructor(val app: Application) {
             putWorkout(workout?.takeIf { w -> data.routines.any { it.id == w.routineId } && recent(w) })
             completeExpiredSetTimer()
         } catch (e: Exception) {
-            status = if (e.message == "permission_lost") Status.NeedsFolder else Status.Error(e.message ?: "Vault load failed")
+            status = when (e.message) {
+                "permission_lost" -> Status.NeedsFolder
+                SafVault.LOCAL_TAKEN -> Status.Error("Documents/Form already has Form files from an earlier install, which Android won't let " +
+                    "this install open directly. Tap Pick folder and choose Documents/Form to open them.")
+                else -> Status.Error(e.message ?: "Vault load failed")
+            }
         }
     }
 

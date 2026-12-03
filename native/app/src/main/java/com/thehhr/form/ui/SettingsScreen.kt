@@ -185,7 +185,7 @@ private fun TargetItem(vm: FormStore, index: Int, count: Int, key: String, name:
 
 /** Settings row for the equipment the user has; opens [EquipmentPicker] in a sheet. */
 @Composable
-private fun EquipmentItem(vm: FormStore) {
+fun EquipmentItem(vm: FormStore) {
     var open by remember { mutableStateOf(false) }
     GroupedItem(0, 1, onClick = { open = true }, supporting = { Text(equipmentSummary(vm.catalog.equipmentOptions, vm.data.prefs.hiddenEquipment)) }) {
         Text("Equipment I have")
