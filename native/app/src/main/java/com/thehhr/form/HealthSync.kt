@@ -2,6 +2,7 @@ package com.thehhr.form
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
@@ -53,6 +54,46 @@ object HealthSync {
      * [during] is the active calories inside each workout window, keyed by the window's start (ms).
      */
     data class Activity(val steps: Long?, val activeKcal: Double?, val during: Map<Long, Double> = emptyMap())
+
+    /** What the activity switch asks for: the two reads, plus background reads (for the widget) where Health Connect has them. */
+    fun activityRequest(ctx: Context): Set<String> = activityPermissions + listOfNotNull(
+        HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND.takeIf {
+            runCatching { client(ctx).features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE }.getOrDefault(false)
+        },
+    )
+
+    /**
+     * Total kcal burned and each session's burn. Health Connect's active calories, where Form's estimate stands in for a
+     * workout a watch measured lower or not at all; the watch's figure inside a workout is replaced, never added.
+     */
+    fun burned(sessions: List<com.thehhr.form.data.WorkoutLogic.DaySession>, a: Activity?): Pair<Double, List<Double>> {
+        val during = a?.during.orEmpty()
+        val measured = sessions.map { s -> s.start?.let { during[it] } ?: 0.0 }
+        val burns = sessions.mapIndexed { i, s -> maxOf(s.kcal, measured[i]) }
+        return ((a?.activeKcal ?: 0.0) - measured.sum()).coerceAtLeast(0.0) + burns.sum() to burns
+    }
+
+    /** Today's last good read, without asking Health Connect (the widget's first frame). */
+    fun cached(ctx: Context): Activity? = cache(ctx, LocalDate.now(), null)
+
+    /** Today's last successful read: the widget falls back to it when Health Connect refuses a background read. */
+    private fun cache(ctx: Context, date: LocalDate, a: Activity?): Activity? {
+        val prefs = ctx.getSharedPreferences("form_health_cache", Context.MODE_PRIVATE)
+        if (a != null) {
+            if (date == LocalDate.now()) prefs.edit().putString("activity_cache", org.json.JSONObject().apply {
+                put("date", date.toString()); a.steps?.let { put("steps", it) }; a.activeKcal?.let { put("kcal", it) }
+                put("during", org.json.JSONObject().apply { a.during.forEach { (k, v) -> put(k.toString(), v) } })
+            }.toString()).apply()
+            return a
+        }
+        return runCatching {
+            val o = org.json.JSONObject(prefs.getString("activity_cache", null) ?: return null)
+            if (o.getString("date") != date.toString()) return null
+            val d = o.getJSONObject("during")
+            Activity(if (o.has("steps")) o.getLong("steps") else null, if (o.has("kcal")) o.getDouble("kcal") else null,
+                d.keys().asSequence().associate { it.toLong() to d.getDouble(it) })
+        }.getOrNull()
+    }
 
     fun available(ctx: Context) = HealthConnectClient.getSdkStatus(ctx) == HealthConnectClient.SDK_AVAILABLE
     fun permissionContract() = PermissionController.createRequestPermissionResultContract()
@@ -117,7 +158,7 @@ object HealthSync {
             if (HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
         }
         if (metrics.isEmpty()) return@withContext null
-        runCatching {
+        val read = runCatching {
             val c = client(ctx)
             val kcal = ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL
             val r = c.aggregate(AggregateRequest(metrics, TimeRangeFilter.between(date.atStartOfDay(), date.plusDays(1).atStartOfDay())))
@@ -126,6 +167,7 @@ object HealthSync {
             }.toMap()
             Activity(r[StepsRecord.COUNT_TOTAL], r[kcal]?.inKilocalories, during)
         }.getOrNull()
+        cache(ctx, date, read)
     }
 
     /** Latest body weight in kg, or null. */

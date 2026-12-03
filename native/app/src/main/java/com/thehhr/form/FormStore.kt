@@ -83,7 +83,7 @@ class FormStore private constructor(val app: Application) {
     var dynamicColor by mutableStateOf(device.dynamicColor); private set
     fun updateTheme(mode: String = themeMode, dynamic: Boolean = dynamicColor) {
         themeMode = mode; dynamicColor = dynamic; device.themeMode = mode; device.dynamicColor = dynamic
-        FormWidget.updateAll(app)
+        syncOutside() // widget and the workout notification follow the new colours now, not at the next set
     }
     val folderName: String get() = vault.folderName()
 

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -40,6 +41,19 @@ val Accents = linkedMapOf(
     "purple" to (Color(0xFFBF5AF2) to Color.White),
     "pink" to (Color(0xFFFF375F) to Color.White),
 )
+/**
+ * The accent as an ARGB int for surfaces outside Compose (workout notification, calendar): the wallpaper's primary when
+ * the app follows wallpaper colours (Android 12+), else the chosen preset.
+ */
+fun accentArgb(ctx: android.content.Context, accent: String, wallpaper: Boolean): Int {
+    if (wallpaper && android.os.Build.VERSION.SDK_INT >= 31) {
+        val night = (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return (if (night) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)).primary.toArgb()
+    }
+    return (Accents[accent] ?: Accents.getValue("blue")).first.toArgb()
+}
+
 internal val Complement = mapOf("lime" to "cyan", "cyan" to "lime", "red" to "blue", "blue" to "red",
     "green" to "orange", "orange" to "green", "purple" to "pink", "pink" to "purple")
 

@@ -9,10 +9,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import com.thehhr.form.data.WorkoutLogic
-import com.thehhr.form.ui.Accents
+import com.thehhr.form.ui.accentArgb
 import com.thehhr.form.ui.exTitle
 import kotlinx.coroutines.launch
 
@@ -80,7 +79,7 @@ object RestNotifier {
         val exercises = "$done/${entries.size} exercises"
         val setsDone = entries.sumOf { w.rows(it.exerciseId).count { r -> r.done } }
         val set = next?.let { n -> val rows = w.rows(n.exerciseId); (rows.count { it.done } + 1).coerceAtMost(rows.size) to rows.size }
-        val accent = (Accents[store.data.prefs.accent] ?: Accents.getValue("blue")).first.toArgb()
+        val accent = accentArgb(ctx, store.data.prefs.accent, store.dynamicColor)
 
         // Segmented bar (the Now Bar and Android 16 draw it; older Android falls back to a plain bar): one segment per
         // exercise, as long as its sets, green once every set is checked.
@@ -89,10 +88,11 @@ object RestNotifier {
             NotificationCompat.ProgressStyle.Segment(w.rows(e.exerciseId).size.coerceAtLeast(1)).setColor(if (w.complete(e.exerciseId)) DONE_GREEN else accent)
         }.takeIf { it.size in 1..10 } ?: listOf(NotificationCompat.ProgressStyle.Segment(entries.sumOf { w.rows(it.exerciseId).size }.coerceAtLeast(1)).setColor(accent))
 
-        // Title says what's happening now, the text what's next; the routine name sits in the header.
+        // Title says what's happening now, the text what's next; the routine name sits in the header. No setColor:
+        // One UI turns it into a tint over the whole Now Bar card (grey and accent); without it the card stays dark and
+        // the accent shows on the bar.
         val b = NotificationCompat.Builder(ctx, CH_WORKOUT)
             .setSmallIcon(R.drawable.ic_stat_form)
-            .setColor(accent)
             .setSubText(w.routineName)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -191,6 +191,7 @@ class RestReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     RestNotifier.ACTION_ALARM -> {
+                        FormWidget.updateAll(ctx) // the widget's rest countdown would otherwise run past zero
                         val r = store.workout?.rest
                         if (r?.type == "set") {
                             // Set timer ran out: check the set (which starts the normal rest), then alert.

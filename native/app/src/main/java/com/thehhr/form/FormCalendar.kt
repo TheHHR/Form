@@ -9,9 +9,8 @@ import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
-import androidx.compose.ui.graphics.toArgb
 import com.thehhr.form.data.VaultData
-import com.thehhr.form.ui.Accents
+import com.thehhr.form.ui.accentArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -53,7 +52,7 @@ object FormCalendar {
         val sig = list.joinToString("|") { "${it.title}/${it.rrule}" } + "@${device.reminderMinutes}/${zone.id}"
         if (sig == device.calendarSig) return
         device.calendarSig = sig
-        val color = (Accents[store.data.prefs.accent] ?: Accents.getValue("blue")).first.toArgb()
+        val color = accentArgb(ctx, store.data.prefs.accent, store.dynamicColor)
         store.launch {
             withContext(Dispatchers.IO) {
                 runCatching { synchronized(this@FormCalendar) { write(ctx.contentResolver, list, zone, color) } }

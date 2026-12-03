@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.toArgb
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.ColorFilter
@@ -55,6 +56,8 @@ import com.thehhr.form.ui.darkScheme
 import com.thehhr.form.ui.exTitle
 import com.thehhr.form.ui.lightScheme
 import kotlinx.coroutines.Job
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
@@ -72,7 +75,18 @@ private data class WidgetData(
     /** Sets per day of this week, first day = the week-start preference; [today] indexes it. */
     val week: List<Int>, val today: Int, val dayLetters: List<String>,
     val routines: List<Pair<String, String>>,
+    /** Training: what is running ("Rest", "Warm-up", "Set timer", "Training", "Paused") and its clock (null when paused). */
+    val status: String = "Today",
+    val clock: Clock? = null,
+    val exDone: Int = 0, val exTotal: Int = 0,
+    /** Not training: the next scheduled routine after today ("Tomorrow · Legs"). */
+    val next: String? = null,
+    /** Activity on Fuel: kcal burned (Health Connect plus Form's workouts) and steps; null when off or nothing to show. */
+    val burned: Double? = null, val steps: Long? = null,
 )
+
+/** A ticking clock: counts down to [at] (rest) or up from it (workout time), both epoch ms. */
+private data class Clock(val at: Long, val countDown: Boolean)
 
 /** Responsive "Today" widget: small = today + calories, medium adds protein and water, large adds the week (and routines when tall). */
 class FormGlance : GlanceAppWidget() {
@@ -83,9 +97,16 @@ class FormGlance : GlanceAppWidget() {
         val store = FormStore.get(context)
         store.whenReady { } // wait for the vault once; after that the content reads live store state
         provideContent {
+            // Health Connect is read after the first frame, never holding it up; that frame uses today's last good read.
+            var activity by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (store.device.healthActivity) HealthSync.cached(context) else null) }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (store.device.healthActivity) kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                    HealthSync.activity(context, LocalDate.now(), store.sessionsToday().mapNotNull { s -> s.start?.let { it to s.end!! } })
+                }?.let { activity = it }
+            }
             // Read inside the composition so store changes recompose the widget while its session stays open
             // (a value captured outside it went stale: the current exercise didn't follow skips).
-            val data = if (store.status == Status.Ready) store.snapshot() else null
+            val data = if (store.status == Status.Ready) store.snapshot(activity) else null
             val accent = data?.accent ?: FormStore.get(context).device.lastAccent
             val (p, onP) = Accents[accent] ?: Accents.getValue("blue")
             val t = Accents.getValue(Complement[accent] ?: "cyan").first
@@ -111,7 +132,9 @@ class FormGlance : GlanceAppWidget() {
         provideContent { GlanceTheme { WidgetContent(context, sample) } }
     }
 
-    private fun FormStore.snapshot(): WidgetData {
+    private fun FormStore.sessionsToday() = WorkoutLogic.daySessions(data, today(), Fuel.weightKg(data.profile, data.prefs.units))
+
+    private fun FormStore.snapshot(activity: HealthSync.Activity?): WidgetData {
         val d = data
         val day = d.history[today()] ?: DayLog()
         val t = Fuel.effective(d.profile, d.prefs.units)
@@ -124,15 +147,33 @@ class FormGlance : GlanceAppWidget() {
         val week = d.logs.filter { it.date >= weekFrom && it.date <= now.toString() }
         val days = (0..6).map { from.plusDays(it.toLong()) }
         val title: String; val subtitle: String
+        var status = "Today"; var clock: Clock? = null; var exDone = 0; var exTotal = 0; var nextUp: String? = null
         if (w != null) {
             val r = d.routines.firstOrNull { it.id == w.routineId }
             val next = r?.let { WorkoutLogic.nextTarget(w, it) }
+            val entries = r?.let { WorkoutLogic.entries(w, it).map { e -> e.item }.filter { e -> e.exerciseId !in w.skipped } }.orEmpty()
+            exDone = entries.count { w.complete(it.exerciseId) }; exTotal = entries.size
+            val ms = System.currentTimeMillis()
+            val rest = w.rest?.takeIf { it.pausedRemaining == null && !w.paused && it.endsAt > ms }
+            status = when { w.paused -> "Paused"; rest?.type == "set" -> "Set timer"; rest?.warmup == true -> "Warm-up"; rest != null -> "Rest"; else -> "Training" }
+            clock = when { w.paused -> null; rest != null -> Clock(rest.endsAt, true); else -> Clock(ms - w.elapsedMs(ms), false) }
             title = w.routineName
-            subtitle = next?.let { exTitle(exercise(it.exerciseId)) } ?: "All done · tap to finish"
+            subtitle = next?.let { n ->
+                val rows = w.rows(n.exerciseId)
+                "${exTitle(exercise(n.exerciseId))} · set ${(rows.count { it.done } + 1).coerceAtMost(rows.size)} of ${rows.size}"
+            } ?: "All done · tap to finish"
         } else {
             title = routine?.name ?: "Rest day"
             subtitle = routine?.let { "${it.items.size} exercises" } ?: "Nothing scheduled"
+            nextUp = (1..7).firstNotNullOfOrNull { k ->
+                val day = now.plusDays(k.toLong())
+                d.schedule[day.dayOfWeek.value % 7]?.let { id -> d.routines.firstOrNull { it.id == id } }?.let { r ->
+                    (if (k == 1) "Tomorrow" else day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())) + " · " + r.name
+                }
+            }
         }
+        val sessions = sessionsToday()
+        val burned = if (device.healthActivity && (activity != null || sessions.isNotEmpty())) HealthSync.burned(sessions, activity).first else null
         return WidgetData(
             accent = d.prefs.accent, training = w != null, title = title, subtitle = subtitle,
             canStart = w == null && routine != null && routine.items.isNotEmpty(),
@@ -143,6 +184,8 @@ class FormGlance : GlanceAppWidget() {
             week = days.map { day -> week.filter { it.date == day.toString() }.sumOf(::sets) }, today = back,
             dayLetters = days.map { it.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()) },
             routines = (d.routines.filter { it.liked }.ifEmpty { d.routines }).filter { it.items.isNotEmpty() }.take(3).map { it.id to it.name },
+            status = status, clock = clock, exDone = exDone, exTotal = exTotal, next = nextUp,
+            burned = burned, steps = activity?.steps?.takeIf { device.healthActivity },
         )
     }
 
@@ -179,12 +222,19 @@ private fun WidgetContent(ctx: Context, d: WidgetData?) {
                     }
                 }
                 size.height < 260.dp -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Ring(ctx, d, (size.height - 40.dp).coerceIn(72.dp, 104.dp), label = true,
-                        modifier = GlanceModifier.clickable(open(ctx, MainActivity.ACTION_LOG_FOOD)))
+                    // The extras (burn under the ring, the live line) only where they fit, so nothing overlaps on short cells.
+                    val roomy = size.height >= 160.dp
+                    val burn = roomy && d.burned != null
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Ring(ctx, d, (size.height - 40.dp - (if (burn) 36.dp else 0.dp)).coerceIn(64.dp, 104.dp), label = true,
+                            modifier = GlanceModifier.clickable(open(ctx, MainActivity.ACTION_LOG_FOOD)))
+                        if (burn) { Spacer(GlanceModifier.height(6.dp)); Burn(d) }
+                    }
                     Spacer(GlanceModifier.width(16.dp))
                     Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
                         Workout(ctx, d, titleSize = 18, titleLines = 1, button = 40.dp)
                         Spacer(GlanceModifier.defaultWeight())
+                        if (roomy && hasLive(d)) { Live(d); Spacer(GlanceModifier.height(10.dp)) }
                         Macros(ctx, d)
                     }
                 }
@@ -212,7 +262,10 @@ private fun Workout(ctx: Context, d: WidgetData, titleSize: Int, titleLines: Int
     val c = GlanceTheme.colors
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(GlanceModifier.defaultWeight()) {
-            Text(if (d.training) "Training now" else "Today", style = TextStyle(color = c.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (d.training) d.status else "Today", style = TextStyle(color = c.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+                d.clock?.let { Spacer(GlanceModifier.width(6.dp)); LiveClock(ctx, it) }
+            }
             Text(d.title, style = TextStyle(color = c.onSurface, fontSize = titleSize.sp, fontWeight = FontWeight.Bold), maxLines = titleLines)
             if (subtitle) Text(d.subtitle, style = TextStyle(color = c.onSurfaceVariant, fontSize = 13.sp), maxLines = 1)
         }
@@ -259,8 +312,16 @@ private fun Calories(d: WidgetData) {
 /** Protein and water bars, side by side or stacked; tapping opens Log food. */
 @Composable
 private fun Macros(ctx: Context, d: WidgetData, stacked: Boolean = false) {
-    val protein = @Composable { m: GlanceModifier -> Meter("Protein", "${jsRound(d.protein)}", " / ${jsRound(d.proteinTarget)} g", d.protein / d.proteinTarget.coerceAtLeast(1.0), m) }
-    val water = @Composable { m: GlanceModifier -> Meter("Water", liters(d.water), " / ${liters(d.waterTarget)} L", d.water / d.waterTarget.coerceAtLeast(1.0), m) }
+    val protein = @Composable { m: GlanceModifier ->
+        Meter("Protein", "${jsRound(d.protein)}", " / ${jsRound(d.proteinTarget)} g", d.protein / d.proteinTarget.coerceAtLeast(1.0), m) {
+            QuickButton(ctx, R.drawable.ic_widget_add, "Log meal", open(ctx, MainActivity.ACTION_LOG_FOOD))
+        }
+    }
+    val water = @Composable { m: GlanceModifier ->
+        Meter("Water", liters(d.water), " / ${liters(d.waterTarget)} L", d.water / d.waterTarget.coerceAtLeast(1.0), m) {
+            QuickButton(ctx, R.drawable.ic_water, "Add 250 ml water", androidx.glance.appwidget.action.actionRunCallback<AddWaterAction>())
+        }
+    }
     if (stacked) Column(GlanceModifier.fillMaxWidth().clickable(open(ctx, MainActivity.ACTION_LOG_FOOD))) {
         protein(GlanceModifier.fillMaxWidth()); Spacer(GlanceModifier.height(12.dp)); water(GlanceModifier.fillMaxWidth())
     } else Row(GlanceModifier.fillMaxWidth().clickable(open(ctx, MainActivity.ACTION_LOG_FOOD))) {
@@ -271,17 +332,70 @@ private fun Macros(ctx: Context, d: WidgetData, stacked: Boolean = false) {
 private fun liters(ml: Double) = jsNum(jsRound(ml / 100) / 10.0)
 
 @Composable
-private fun Meter(label: String, value: String, rest: String, fraction: Double, modifier: GlanceModifier) {
+private fun Meter(label: String, value: String, rest: String, fraction: Double, modifier: GlanceModifier, button: @Composable () -> Unit) {
     val c = GlanceTheme.colors
     Column(modifier) {
-        Text(label, style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1)
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, style = TextStyle(color = c.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(rest, style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1)
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(GlanceModifier.defaultWeight()) {
+                Text(label, style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(value, style = TextStyle(color = c.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text(rest, style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1)
+                }
+            }
+            Spacer(GlanceModifier.width(6.dp))
+            button()
         }
         Spacer(GlanceModifier.height(6.dp))
         LinearProgressIndicator(fraction.toFloat().coerceIn(0f, 1f), GlanceModifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
             color = c.primary, backgroundColor = c.secondaryContainer)
+    }
+}
+
+/** Small tonal cookie button on a meter: log a meal, or add 250 ml of water in place. */
+@Composable
+private fun QuickButton(ctx: Context, icon: Int, label: String, action: androidx.glance.action.Action) {
+    val c = GlanceTheme.colors
+    Box(GlanceModifier.size(32.dp).clickable(action).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Image(ImageProvider(Art.cookie(ctx, 32.dp)), null, GlanceModifier.size(32.dp), colorFilter = ColorFilter.tint(c.secondaryContainer))
+        Image(ImageProvider(icon), null, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(c.onSecondaryContainer))
+    }
+}
+
+/** Ticking rest countdown or workout time beside the status (Glance has no clock, so a RemoteViews Chronometer). */
+@Composable
+private fun LiveClock(ctx: Context, clock: Clock) {
+    val color = GlanceTheme.colors.primary.getColor(ctx).toArgb()
+    val views = android.widget.RemoteViews(ctx.packageName, R.layout.widget_clock).apply {
+        setChronometer(R.id.clock, android.os.SystemClock.elapsedRealtime() + (clock.at - System.currentTimeMillis()), null, true)
+        setChronometerCountDown(R.id.clock, clock.countDown)
+        setTextColor(R.id.clock, color)
+    }
+    androidx.glance.appwidget.AndroidRemoteViews(views)
+}
+
+private fun hasLive(d: WidgetData) = if (d.training) d.exTotal > 0 else d.next != null
+
+/** Training: exercises done as a bar. Otherwise the next scheduled routine. */
+@Composable
+private fun Live(d: WidgetData) {
+    val c = GlanceTheme.colors
+    if (d.training) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LinearProgressIndicator(d.exDone / d.exTotal.coerceAtLeast(1).toFloat(), GlanceModifier.defaultWeight().height(4.dp).cornerRadius(2.dp),
+            color = c.primary, backgroundColor = c.secondaryContainer)
+        Spacer(GlanceModifier.width(8.dp))
+        Text("${d.exDone}/${d.exTotal} exercises", style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1)
+    } else Text("Next: ${d.next}", style = TextStyle(color = c.onSurfaceVariant, fontSize = 12.sp), maxLines = 1)
+}
+
+/** Under the ring: the day's burn and steps (Activity on Fuel). */
+@Composable
+private fun Burn(d: WidgetData) {
+    val c = GlanceTheme.colors
+    Column(GlanceModifier.semantics { contentDescription = "${jsRound(d.burned ?: 0.0)} kcal burned" + (d.steps?.let { ", $it steps" } ?: "") },
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("%,d burned".format(jsRound(d.burned ?: 0.0)), style = TextStyle(color = c.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        d.steps?.let { Text("%,d steps".format(it), style = TextStyle(color = c.onSurfaceVariant, fontSize = 11.sp), maxLines = 1) }
     }
 }
 
@@ -386,6 +500,15 @@ private object Art {
             cv.drawPath(wave(s / 2, r, amp, lobes, sweep), paint)
         }
         return bmp
+    }
+}
+
+/** Widget water button: logs 250 ml for today without opening Form, and waits for the vault write so nothing is lost. */
+class AddWaterAction : androidx.glance.appwidget.action.ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: androidx.glance.action.ActionParameters) {
+        val store = FormStore.get(context)
+        if (store.whenReady { addWater(today(), 250.0) } != null) store.flushNow()
+        FormGlance().update(context, glanceId)
     }
 }
 

@@ -328,8 +328,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
 private fun ActivityCard(vm: FormStore, date: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val profile = vm.data.profile
-    val kg = if (vm.data.prefs.units.weight == "lb") profile.currentWeight / Fuel.LB_PER_KG else profile.currentWeight
+    val kg = Fuel.weightKg(vm.data.profile, vm.data.prefs.units)
     val sessions = remember(vm.data.logs, vm.data.routines, date, kg) { WorkoutLogic.daySessions(vm.data, date, kg) }
     val windows = sessions.mapNotNull { s -> s.start?.let { it to s.end!! } }
     // Not keyed by date: the card stays put while the next day loads, and its numbers roll like the rest of the page.
@@ -340,8 +339,7 @@ private fun ActivityCard(vm: FormStore, date: String) {
         onPauseOrDispose { job.cancel() }
     }
     val during = hc?.during.orEmpty()
-    val burns = sessions.map { s -> maxOf(s.kcal, s.start?.let { during[it] } ?: 0.0) }
-    val total = ((hc?.activeKcal ?: 0.0) - sessions.sumOf { s -> s.start?.let { during[it] } ?: 0.0 }).coerceAtLeast(0.0) + burns.sum()
+    val (total, burns) = HealthSync.burned(sessions, hc)
     val steps = hc?.steps
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
