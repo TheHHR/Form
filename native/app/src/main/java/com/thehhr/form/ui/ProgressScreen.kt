@@ -208,9 +208,11 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
                 }
             }
         }
-        item { SectionTitle("Muscles") }
-        item {
-            Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        // An empty range already says "Nothing logged here yet." up top, so Muscles and History are left out
+        // instead of repeating it; they animate back in when you move to a range with training.
+        if (rangeLogs.isNotEmpty()) item(key = "muscles-title") { SectionTitle("Muscles", Modifier.animateItem()) }
+        if (rangeLogs.isNotEmpty()) item(key = "muscles") {
+            Card(Modifier.fillMaxWidth().animateItem(), shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 if (heat.isEmpty()) EmptyNote("Nothing trained in this range.")
                 else Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     MuscleMap(heat, vm.data.profile.sex, Modifier.height(240.dp))
@@ -233,8 +235,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
                 }
             }
         }
-        item { SectionTitle("History") }
-        if (dates.isEmpty()) item { EmptyNote("Nothing logged in this range.") }
+        if (dates.isNotEmpty()) item(key = "history-title") { SectionTitle("History", Modifier.animateItem()) }
         dates.take(shownDays).forEach { date ->
             item(key = "d-$date") {
                 Text(displayDate(date), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,

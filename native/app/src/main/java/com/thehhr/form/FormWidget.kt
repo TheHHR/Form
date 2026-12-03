@@ -82,8 +82,16 @@ class FormGlance : GlanceAppWidget() {
             val accent = data?.accent ?: FormStore.get(context).device.lastAccent
             val (p, onP) = Accents[accent] ?: Accents.getValue("blue")
             val t = Accents.getValue(Complement[accent] ?: "cyan").first
-            // Wallpaper colours on Android 12+, Form's accent before that.
-            val colors = if (android.os.Build.VERSION.SDK_INT >= 31) GlanceTheme.colors else ColorProviders(light = lightScheme(p, t), dark = darkScheme(p, onP, t))
+            // Follows the app's theme, like FormTheme: its accent (or wallpaper colours when the app uses them, Android 12+)
+            // and its Light / Dark / System choice. System leaves light vs dark to the launcher's night mode.
+            val wallpaper = store.dynamicColor && android.os.Build.VERSION.SDK_INT >= 31
+            val light = if (wallpaper) androidx.compose.material3.dynamicLightColorScheme(context) else lightScheme(p, t)
+            val dark = if (wallpaper) androidx.compose.material3.dynamicDarkColorScheme(context) else darkScheme(p, onP, t)
+            val colors = when (store.themeMode) {
+                "light" -> ColorProviders(scheme = light)
+                "dark" -> ColorProviders(scheme = dark)
+                else -> ColorProviders(light = light, dark = dark)
+            }
             GlanceTheme(colors) { WidgetContent(context, data) }
         }
     }
