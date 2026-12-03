@@ -88,9 +88,7 @@ object RestNotifier {
             NotificationCompat.ProgressStyle.Segment(w.rows(e.exerciseId).size.coerceAtLeast(1)).setColor(if (w.complete(e.exerciseId)) DONE_GREEN else accent)
         }.takeIf { it.size in 1..10 } ?: listOf(NotificationCompat.ProgressStyle.Segment(entries.sumOf { w.rows(it.exerciseId).size }.coerceAtLeast(1)).setColor(accent))
 
-        // Title says what's happening now, the text what's next; the routine name sits in the header. No setColor:
-        // One UI turns it into a tint over the whole Now Bar card (grey and accent); without it the card stays dark and
-        // the accent shows on the bar.
+        // Title says what's happening now, the text what's next; the routine name sits in the header.
         val b = NotificationCompat.Builder(ctx, CH_WORKOUT)
             .setSmallIcon(R.drawable.ic_stat_form)
             .setSubText(w.routineName)
@@ -105,6 +103,10 @@ object RestNotifier {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setStyle(NotificationCompat.ProgressStyle().setProgressSegments(segments).setProgress(setsDone))
             .addAction(0, if (w.paused) "Resume" else "Pause", broadcast(ctx, ACTION_PAUSE, 6))
+        // One UI colours the Now Bar card and the status-bar chip from setColor, and ignores the bar's segment colours.
+        // Unset, it uses the system (wallpaper) palette, which is right when the app follows the wallpaper too; with a
+        // chosen accent the card showed no Form colour at all, so the accent goes here then.
+        if (!store.dynamicColor) b.setColor(accent)
         when {
             w.paused -> b.setContentTitle("Paused").setContentText(exercises).setShowWhen(false).setShortCriticalText("Paused")
             rest?.type == "set" -> {
