@@ -349,9 +349,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         // One inner inset for everything in the card: the header stats, the day row action and the session burns all
         // end on the same edge, so the steps count no longer sits against the card's border.
-        // Same height every day: the content block has a minimum, so a rest day, a planned day and a day with a logged
-        // workout all draw the card at one size. The minimum is sized to the common layout (header + one day row).
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).heightIn(min = 152.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
                     contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
