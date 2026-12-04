@@ -30,8 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -78,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,11 +99,10 @@ import kotlinx.coroutines.delay
 fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout) {
     // Back doesn't pause: the workout keeps running. Pause is only the on-screen control.
     androidx.activity.compose.BackHandler { }
-    // Pinned header: it never collapses, so the list's top inset stays fixed while scrolling. A collapsing bar resized the
-    // padding every frame, re-laying out the whole list and making scrolling stutter as cards passed under it.
-    val scroll = androidx.compose.material3.TopAppBarDefaults.pinnedScrollBehavior()
+    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         androidx.compose.material3.Scaffold(
+            modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.systemBars,
             topBar = { FormTopBar(w.routineName, scroll) },
         ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { ActiveWorkoutView(vm, nav, w) } }
@@ -121,7 +121,8 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
     // Only one card is open: the active exercise, or a finished/skipped one opened to look back at.
     var peek by remember { mutableStateOf<String?>(null) }
     var timerOpen by remember { mutableStateOf(false) }
-
+    val listState = rememberLazyListState()
+    val thresholdPx = with(LocalDensity.current) { 160.dp.toPx() }
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     // 4 ticks a second keep countdowns on time (rests don't start on a whole second). Children get `clockNow` and read it
@@ -135,6 +136,7 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             // Room for the floating toolbar so the last card is never hidden behind it.
             contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -153,9 +155,12 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
                     )
                 }
             }
-            items(entries, key = { it.item.exerciseId }) { entry ->
+            itemsIndexed(entries, key = { _, e -> e.item.exerciseId }) { index, entry ->
                 val id = entry.item.exerciseId
                 val isTarget = target?.exerciseId == id
+                // The summary is item 0, so this card's list position is index + 1. Derived state: only flips the boolean,
+                // so scrolling doesn't recompose every card.
+                val covered by remember { androidx.compose.runtime.derivedStateOf { timerOpen || underBar(listState, index + 1, thresholdPx) } }
                 ExerciseCard(
                     vm, nav, w, entry.item, entry.added,
                     open = if (peek != null) peek == id else isTarget, isTarget = isTarget,
@@ -167,7 +172,7 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
                         else if (w.complete(id)) peek = if (peek == id) null else id
                         else { peek = null; if (!isTarget || w.jumpTo == id) vm.jumpTo(id) }
                     },
-                    modifier = Modifier.animateItem(), covered = timerOpen,
+                    modifier = Modifier.animateItem(), covered = covered,
                 )
             }
         }
@@ -221,6 +226,15 @@ private fun RestCue(vm: FormStore, w: ActiveWorkout) {
         // or completing here would reschedule the alarm and swallow the "Set done" alert.
         if (rest.type == "set" && com.thehhr.form.AppVisibility.visible) vm.completeSetTimer(rest.endsAt)
     }
+}
+
+/**
+ * True when the card's top edge has scrolled up under the collapsing top bar. The active card's image and size animation
+ * pause there, so they don't redraw every frame while the bar's scroll effect runs over them.
+ */
+private fun underBar(state: androidx.compose.foundation.lazy.LazyListState, index: Int, thresholdPx: Float): Boolean {
+    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return false
+    return info.offset < state.layoutInfo.viewportStartOffset + thresholdPx
 }
 
 @Composable
