@@ -376,7 +376,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                     Button(onClick = { startRoutine(vm, planned) }, enabled = planned.items.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text("Start") }
                 }
                 sessions.isEmpty() -> DayRow(Icons.Rounded.Bedtime, "Rest day", if (today) "Nothing scheduled" else "No workout logged") {
-                    if (today) TextButton(onClick = { nav.selectTab(Tab.Plans) }) { Text("Routines") }
+                    if (today) FilledTonalButton(onClick = { nav.selectTab(Tab.Plans) }, shapes = ButtonDefaults.shapes()) { Text("Routines") }
                 }
             }
             sessions.forEachIndexed { i, s ->
@@ -401,7 +401,8 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
 /** One row of the day card: a tonal shape with an icon, two lines, and an action. */
 @Composable
 private fun DayRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, line: String, action: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Fixed height: a button's 48dp touch target would otherwise make rows with one taller, and the card jump between days.
+    Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie6Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
         Spacer(Modifier.width(12.dp))

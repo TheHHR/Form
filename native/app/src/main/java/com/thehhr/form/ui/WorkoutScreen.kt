@@ -90,25 +90,9 @@ import com.thehhr.form.data.SetRow
 import com.thehhr.form.data.WorkoutLogic
 import kotlinx.coroutines.delay
 
-/**
- * The running workout, over the tabs. Pausing closes it into the resume button on the tabs; Back pauses too, since this
- * screen only exists while the clock runs. Finishing ends it and opens the summary.
- */
+/** The running workout, shown in place of Home while it runs; pausing collapses it into the resume button. */
 @Composable
-fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout) {
-    androidx.activity.compose.BackHandler { vm.togglePause() }
-    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        androidx.compose.material3.Scaffold(
-            modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.systemBars,
-            topBar = { FormTopBar(w.routineName, scroll) },
-        ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { ActiveWorkoutView(vm, nav, w) } }
-    }
-}
-
-@Composable
-private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
+fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
     val routine = vm.data.routines.firstOrNull { it.id == w.routineId } ?: return
     val entries = WorkoutLogic.entries(w, routine)
     val target = WorkoutLogic.nextTarget(w, routine)
