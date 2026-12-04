@@ -228,13 +228,14 @@ private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackb
     val workoutOpen = w != null && !w.paused
     var aiOpen by remember { mutableStateOf(false) }
     val navBars = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Motion specs are read here (composable context) and used by the transition below.
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     Box(Modifier.fillMaxSize()) {
         // The running workout replaces the tab layer in place (crossfade + expand), so it is the Home tab turning into the
         // workout, not a second layer. Keyed on the boolean only, so set-by-set updates don't replay the transition.
         AnimatedContent(workoutOpen, Modifier.fillMaxSize(), label = "workout",
             transitionSpec = {
-                val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-                val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
                 (fadeIn(fx) + androidx.compose.animation.scaleIn(spatial, initialScale = 0.92f)) togetherWith
                     (fadeOut(fx) + androidx.compose.animation.scaleOut(spatial, targetScale = 0.92f))
             },
