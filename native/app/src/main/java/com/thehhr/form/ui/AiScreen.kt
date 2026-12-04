@@ -43,12 +43,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -135,14 +133,15 @@ private fun shortDate(d: LocalDate): String = d.format(java.time.format.DateTime
 /** The AI coach as a bottom sheet that slides up over the tabs. The pane follows the tab it opened from. */
 @Composable
 fun AiSheet(vm: FormStore, tab: Tab, onDismiss: () -> Unit) {
-    // Opens half height (partially expanded), like a peek, and can be dragged up to full height.
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        AiTab(vm, startPane = when (tab) {
-            Tab.Home -> "meal"
-            Tab.Progress -> "coach"
-            Tab.Plans -> "routine"
-        })
+    // Same sheet as Log meal: fully expanded, and the content rises with the keyboard.
+    FormSheet(onDismissRequest = onDismiss) {
+        Box(Modifier.fillMaxWidth().imePadding()) {
+            AiTab(vm, startPane = when (tab) {
+                Tab.Home -> "meal"
+                Tab.Progress -> "coach"
+                Tab.Plans -> "routine"
+            })
+        }
     }
 }
 
