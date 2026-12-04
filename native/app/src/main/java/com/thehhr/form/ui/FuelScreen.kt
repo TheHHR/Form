@@ -366,10 +366,6 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                     Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-                    RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
-                    Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
             // What's left to do today: a paused workout to resume, today's routine to start (until it's been done), or rest.
             val w = vm.workout
             val today = date == vm.todayKey
