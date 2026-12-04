@@ -224,9 +224,9 @@ val LocalNavInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
 private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackbar: SnackbarHostState) {
     val w = vm.workout
     val floating = vm.floatingNav
-    // A running workout takes Home's place (like the old Workout tab); pausing collapses it into the resume button.
+    // A running workout covers the whole screen (tabs, bar and FABs included); pausing closes it into the resume button.
     val workoutOpen = w != null && !w.paused
-    LaunchedEffect(workoutOpen) { if (workoutOpen) onTab(Tab.Home) }
+    var aiOpen by remember { mutableStateOf(false) }
     val navBars = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -257,7 +257,7 @@ private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackb
                         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
                         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.statusBars,
                         topBar = {
-                            FormTopBar(title = if (t == Tab.Home && workoutOpen) "Workout" else t.label, scroll = scroll, actions = {
+                            FormTopBar(title = t.label, scroll = scroll, actions = {
                                 IconButton(onClick = { nav.push(Route.Library()) }) { Icon(Icons.Rounded.Search, "Search exercises") }
                                 IconButton(onClick = { nav.push(Route.Settings) }) { Icon(Icons.Rounded.Settings, "Settings") }
                             })
@@ -265,10 +265,7 @@ private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackb
                     ) { inner ->
                         Box(Modifier.padding(top = inner.calculateTopPadding()).fillMaxSize()) {
                             when (t) {
-                                Tab.Home -> androidx.compose.animation.Crossfade(workoutOpen, animationSpec = fade, label = "home") { open ->
-                                    val cur = vm.workout
-                                    if (open && cur != null) ActiveWorkoutView(vm, nav, cur) else FuelTab(vm, nav)
-                                }
+                                Tab.Home -> FuelTab(vm, nav)
                                 Tab.Plans -> PlansTab(vm, nav)
                                 Tab.Progress -> ProgressTab(vm, nav)
                             }
@@ -288,14 +285,21 @@ private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackb
                         Icon(Icons.Rounded.PlayArrow, null)
                     }
                 }
-                androidx.compose.animation.AnimatedVisibility(vm.aiReady && !(workoutOpen && tab == Tab.Home), Modifier.align(Alignment.CenterEnd),
+                androidx.compose.animation.AnimatedVisibility(vm.aiReady, Modifier.align(Alignment.CenterEnd),
                     enter = androidx.compose.animation.scaleIn() + fadeIn(), exit = androidx.compose.animation.scaleOut() + fadeOut()) {
-                    androidx.compose.material3.FloatingActionButton(onClick = { nav.push(Route.Ai) }) { Icon(Icons.Rounded.AutoAwesome, "AI coach") }
+                    androidx.compose.material3.FloatingActionButton(onClick = { aiOpen = true }) { Icon(Icons.Rounded.AutoAwesome, "AI coach") }
                 }
             }
             }
         }
+        // Full-screen workout: drawn last so it covers the tab bar, floating nav and FABs while the clock runs.
+        androidx.compose.animation.AnimatedVisibility(workoutOpen,
+            enter = androidx.compose.animation.slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } + fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } + fadeOut()) {
+            w?.let { ActiveWorkoutScreen(vm, nav, it) }
+        }
         vm.finished?.let { WorkoutSummarySheet(vm, it) }
+        if (aiOpen) AiSheet(vm, tab) { aiOpen = false }
     }
 }
 

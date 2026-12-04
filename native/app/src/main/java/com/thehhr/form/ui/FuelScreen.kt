@@ -347,7 +347,9 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
     val steps = hc?.steps
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        Column(Modifier.padding(16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // One inner inset for everything in the card: the header stats, the day row action and the session burns all
+        // end on the same edge, so the steps count no longer sits against the card's border.
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
                     contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
@@ -359,7 +361,11 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                         Text(" kcal burned", style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
-                if (health) Column(horizontalAlignment = Alignment.End) {
+                if (health) Column(Modifier.padding(end = 4.dp), horizontalAlignment = Alignment.End) {
+                    RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
                     RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
                     Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

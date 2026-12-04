@@ -69,6 +69,7 @@ import com.thehhr.form.data.ProgressLog
 import com.thehhr.form.data.WorkoutLogic
 import com.thehhr.form.data.jsRound
 import java.time.LocalDate
+import androidx.compose.runtime.LaunchedEffect
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -107,6 +108,11 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
         else -> selected!! to selected!!
     }
     val rangeLogs = remember(logs, selFrom, selTo) { logs.filter { it.date in selFrom..selTo } }
+    // Publish the span on screen so the AI coach's "Selected" option reviews the same days.
+    LaunchedEffect(selFrom, selTo) {
+        AiSession.progressFrom = LocalDate.parse(selFrom)
+        AiSession.progressTo = LocalDate.parse(selTo)
+    }
     val sessions = rangeLogs.map { it.date }.distinct().size
     val sets = rangeLogs.sumOf { if (it.timed) it.intervals ?: 0 else it.sets ?: 0 }
     val volume = rangeLogs.sumOf(WorkoutLogic::volume)
