@@ -329,7 +329,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
  */
 @Composable
 private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
-    val health = vm.device.healthActivity
+    val health = vm.device.healthEnabled
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val kg = Fuel.weightKg(vm.data.profile, vm.data.prefs.units)
@@ -385,7 +385,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
             }
             sessions.forEachIndexed { i, s ->
                 val estimate = (s.start?.let { during[it] } ?: 0.0) < s.kcal
-                Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(48.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie6Sided.toShape()).background(MaterialTheme.colorScheme.tertiaryContainer),
                         contentAlignment = Alignment.Center) { Icon(Icons.Rounded.FitnessCenter, null, tint = MaterialTheme.colorScheme.onTertiaryContainer) }
                     Spacer(Modifier.width(12.dp))

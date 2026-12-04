@@ -284,32 +284,19 @@ private fun HealthSettings(vm: FormStore) {
         GroupedItem(0, 1, supporting = { Text("Install or update Health Connect to sync workouts and meals.") }) { Text("Health Connect not available") }
         return
     }
-    SwitchItem(0, 3, "Sync to Health Connect", "Write finished workouts and logged meals", enabled) { on ->
+    SwitchItem(0, 2, "Sync to Health Connect", "Write finished workouts and logged meals and show steps", enabled) { on ->
         if (!on) { enabled = false; vm.device.healthEnabled = false }
         else scope.launch {
-            if (HealthSync.granted(ctx).containsAll(HealthSync.permissions)) { enabled = true; vm.device.healthEnabled = true }
-            else request.launch(HealthSync.permissions)
-        }
-    }
-    var activity by remember { mutableStateOf(vm.device.healthActivity) }
-    val askActivity = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
-        val ok = granted.any { it in HealthSync.activityPermissions }
-        activity = ok; vm.device.healthActivity = ok
-        if (!ok) vm.message = "Health Connect access not granted"
-    }
-    SwitchItem(1, 3, "Activity on Fuel", "Steps, active calories and the day's workouts", activity) { on ->
-        if (!on) { activity = false; vm.device.healthActivity = false }
-        else scope.launch {
-            val want = HealthSync.activityRequest(ctx)
-            if (HealthSync.granted(ctx).containsAll(want)) { activity = true; vm.device.healthActivity = true }
-            else askActivity.launch(want)
+            val want = HealthSync.permissions + HealthSync.activityRequest(ctx)
+            if (HealthSync.granted(ctx).containsAll(want)) { enabled = true; vm.device.healthEnabled = true }
+            else request.launch(want)
         }
     }
     val askProfile = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
         if (granted.any { it in HealthSync.profilePermissions }) scope.launch { vm.message = HealthSync.importProfile(vm) }
         else vm.message = "Health Connect access not granted"
     }
-    GroupedItem(2, 3, onClick = {
+    GroupedItem(1, 2, onClick = {
         scope.launch {
             if (HealthSync.granted(ctx).any { it in HealthSync.profilePermissions }) vm.message = HealthSync.importProfile(vm)
             else askProfile.launch(HealthSync.profilePermissions)

@@ -19,10 +19,6 @@ class DeviceStore(context: Context) {
     var healthEnabled: Boolean
         get() = prefs.getBoolean("health_enabled", false)
         set(v) = prefs.edit().putBoolean("health_enabled", v).apply()
-    /** Show the day's Health Connect steps and active calories on Fuel. */
-    var healthActivity: Boolean
-        get() = prefs.getBoolean("health_activity", false)
-        set(v) = prefs.edit().putBoolean("health_activity", v).apply()
     /** Keep the on-device "Form" calendar in step with the weekly schedule. */
     var calendarSync: Boolean
         get() = prefs.getBoolean("calendar_sync", false)

@@ -98,9 +98,9 @@ class FormGlance : GlanceAppWidget() {
         store.whenReady { } // wait for the vault once; after that the content reads live store state
         provideContent {
             // Health Connect is read after the first frame, never holding it up; that frame uses today's last good read.
-            var activity by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (store.device.healthActivity) HealthSync.cached(context) else null) }
+            var activity by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (store.device.healthEnabled) HealthSync.cached(context) else null) }
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                if (store.device.healthActivity) kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                if (store.device.healthEnabled) kotlinx.coroutines.withTimeoutOrNull(10_000) {
                     HealthSync.activity(context, LocalDate.now(), store.sessionsToday().mapNotNull { s -> s.start?.let { it to s.end!! } })
                 }?.let { activity = it }
             }
@@ -173,7 +173,7 @@ class FormGlance : GlanceAppWidget() {
             }
         }
         val sessions = sessionsToday()
-        val burned = if (device.healthActivity && (activity != null || sessions.isNotEmpty())) HealthSync.burned(sessions, activity).first else null
+        val burned = if (device.healthEnabled && (activity != null || sessions.isNotEmpty())) HealthSync.burned(sessions, activity).first else null
         return WidgetData(
             accent = d.prefs.accent, training = w != null, title = title, subtitle = subtitle,
             canStart = w == null && routine != null && routine.items.isNotEmpty(),
@@ -185,7 +185,7 @@ class FormGlance : GlanceAppWidget() {
             dayLetters = days.map { it.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()) },
             routines = d.routines.filter { it.items.isNotEmpty() }.take(3).map { it.id to it.name },
             status = status, clock = clock, exDone = exDone, exTotal = exTotal, next = nextUp,
-            burned = burned, steps = activity?.steps?.takeIf { device.healthActivity },
+            burned = burned, steps = activity?.steps?.takeIf { device.healthEnabled },
         )
     }
 
