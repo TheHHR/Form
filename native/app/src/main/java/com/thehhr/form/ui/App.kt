@@ -229,6 +229,19 @@ private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackb
     var aiOpen by remember { mutableStateOf(false) }
     val navBars = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
+        // The running workout replaces the tab layer in place (crossfade + expand), so it is the Home tab turning into the
+        // workout, not a second layer. Keyed on the boolean only, so set-by-set updates don't replay the transition.
+        AnimatedContent(workoutOpen, Modifier.fillMaxSize(), label = "workout",
+            transitionSpec = {
+                val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+                val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                (fadeIn(fx) + androidx.compose.animation.scaleIn(spatial, initialScale = 0.92f)) togetherWith
+                    (fadeOut(fx) + androidx.compose.animation.scaleOut(spatial, targetScale = 0.92f))
+            },
+        ) { open ->
+        if (open) {
+            w?.let { ActiveWorkoutScreen(vm, nav, it) }
+        } else {
         Scaffold(
             bottomBar = {
                 if (!floating) ShortNavigationBar {
@@ -292,11 +305,7 @@ private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackb
             }
             }
         }
-        // Full-screen workout: drawn last so it covers the tab bar, floating nav and FABs while the clock runs.
-        androidx.compose.animation.AnimatedVisibility(workoutOpen,
-            enter = androidx.compose.animation.slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } + fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } + fadeOut()) {
-            w?.let { ActiveWorkoutScreen(vm, nav, it) }
+        }
         }
         vm.finished?.let { WorkoutSummarySheet(vm, it) }
         if (aiOpen) AiSheet(vm, tab) { aiOpen = false }
