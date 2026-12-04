@@ -96,11 +96,13 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout) {
-    androidx.activity.compose.BackHandler { vm.togglePause() }
-    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    // Back doesn't pause: the workout keeps running. Pause is only the on-screen control.
+    androidx.activity.compose.BackHandler { }
+    // Pinned header: it never collapses, so the list's top inset stays fixed while scrolling. A collapsing bar resized the
+    // padding every frame, re-laying out the whole list and making scrolling stutter as cards passed under it.
+    val scroll = androidx.compose.material3.TopAppBarDefaults.pinnedScrollBehavior()
     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         androidx.compose.material3.Scaffold(
-            modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.systemBars,
             topBar = { FormTopBar(w.routineName, scroll) },
         ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { ActiveWorkoutView(vm, nav, w) } }

@@ -133,8 +133,11 @@ private fun shortDate(d: LocalDate): String = d.format(java.time.format.DateTime
 /** The AI coach as a bottom sheet that slides up over the tabs. The pane follows the tab it opened from. */
 @Composable
 fun AiSheet(vm: FormStore, tab: Tab, onDismiss: () -> Unit) {
-    // Same sheet as Log meal: fully expanded, and the content rises with the keyboard.
-    FormSheet(onDismissRequest = onDismiss) {
+    // Same sheet as Log meal: it sizes to its content (partway when short) and grows with the keyboard.
+    FormSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false),
+    ) {
         Box(Modifier.fillMaxWidth().imePadding()) {
             AiTab(vm, startPane = when (tab) {
                 Tab.Home -> "meal"
@@ -161,7 +164,7 @@ fun AiTab(vm: FormStore, startPane: String?) {
     var setup by remember { mutableStateOf(false) }
     // The pane follows the tab the sheet opened from; otherwise the last one picked is remembered on this device.
     var mode by remember { mutableStateOf(startPane ?: vm.device.aiTab) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!cfg.configured) {
             item {
                 Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
