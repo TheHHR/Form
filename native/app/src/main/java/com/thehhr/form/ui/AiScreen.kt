@@ -135,7 +135,8 @@ private fun shortDate(d: LocalDate): String = d.format(java.time.format.DateTime
 /** The AI coach as a bottom sheet that slides up over the tabs. The pane follows the tab it opened from. */
 @Composable
 fun AiSheet(vm: FormStore, tab: Tab, onDismiss: () -> Unit) {
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Opens half height (partially expanded), like a peek, and can be dragged up to full height.
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         AiTab(vm, startPane = when (tab) {
             Tab.Home -> "meal"
@@ -255,36 +256,35 @@ private fun AiStatus(vm: FormStore, task: AiTask) {
 @Composable
 private fun CoachPane(vm: FormStore, cfg: AiConfig) {
     val task = AiSession.coachTask
-    // 0 = This week, 1 = Today, 2 = Selected (the Progress range, shown as dates). Disabled when Progress has no range.
-    var scopeIndex by rememberSaveable { mutableIntStateOf(0) }
-    val pFrom = AiSession.progressFrom
-    val pTo = AiSession.progressTo
-    val selectedLabel = if (pFrom != null && pTo != null) "${shortDate(pFrom)} – ${shortDate(pTo)}" else "Selected"
-    val selectedEnabled = pFrom != null && pTo != null
+    val today = LocalDate.now()
+    val weekStart = run {
+        val back = (today.dayOfWeek.value % 7 - vm.data.prefs.weekStart + 7) % 7
+        today.minusDays(back.toLong())
+    }
+    // The period is whatever range the Progress tab shows (This week by default).
+    val from = AiSession.progressFrom ?: weekStart
+    val to = AiSession.progressTo ?: today
+    val isWeek = from == weekStart && to == today
+    val isToday = from == today && to == today
+    val isDay = from == to
+    val what = when {
+        isWeek -> "This week"
+        isToday -> "Today"
+        isDay -> displayDate(from.toString())
+        else -> "${shortDate(from)} – ${shortDate(to)}"
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ChoiceGroup(
-            listOf(0 to "This week", 1 to "Today", 2 to selectedLabel), scopeIndex,
-            { if (it != 2 || selectedEnabled) scopeIndex = it },
-        )
         Button(onClick = {
-            val scope = scopeIndex
             task.start(vm) {
-                val today = LocalDate.now()
                 val units = vm.data.prefs.units
                 val logs = vm.data.logs
-                val (curFrom, curTo, prevFrom, prevTo) = when (scope) {
-                    1 -> PeriodRange(today, today, null, null)
-                    2 -> {
-                        val f = AiSession.progressFrom!!; val t = AiSession.progressTo!!
-                        val len = java.time.temporal.ChronoUnit.DAYS.between(f, t) + 1
-                        PeriodRange(f, t, f.minusDays(len), f.minusDays(1))
-                    }
-                    else -> {
-                        val back = (today.dayOfWeek.value % 7 - vm.data.prefs.weekStart + 7) % 7
-                        val start = today.minusDays(back.toLong())
-                        PeriodRange(start, today, start.minusWeeks(1), start.minusDays(1))
-                    }
+                val len = java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1
+                val (curFrom, curTo, prevFrom, prevTo) = if (isWeek) {
+                    PeriodRange(weekStart, today, weekStart.minusWeeks(1), weekStart.minusDays(1))
+                } else {
+                    PeriodRange(from, to, from.minusDays(len), from.minusDays(1))
                 }
+                val scope = when { isToday -> 1; isWeek -> 0; else -> 2 }
                 val cur = logs.filter { it.date >= curFrom.toString() && it.date <= curTo.toString() }
                 if (cur.isEmpty()) throw com.thehhr.form.data.AiException("Nothing logged in ${if (scope == 1) "today" else if (scope == 2) "this range" else "this week"} yet")
                 val data = JSONObject().put("units", "${units.weight}, ${units.distance}")
@@ -300,7 +300,7 @@ private fun CoachPane(vm: FormStore, cfg: AiConfig) {
                     AiClient.complete(cfg, if (scope == 1) AiPrompts.DAY else AiPrompts.WEEK, prompt, 4000, 90_000)
                 }
             }
-        }, enabled = !task.busy && (scopeIndex != 2 || selectedEnabled), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Review my training") }
+        }, enabled = !task.busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("$what, Review my training") }
         AiStatus(vm, task)
         Reveal(AiSession.review) { text ->
             Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
