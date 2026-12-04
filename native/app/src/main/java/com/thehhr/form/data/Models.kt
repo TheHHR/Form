@@ -117,7 +117,20 @@ data class RecoveryDay(val sleepMin: Int? = null, val bedtime: String? = null, v
 data class WorkoutHeart(val avg: Int, val peak: Int, val zoneMin: List<Int> = emptyList())
 
 /** health.md: recovery keyed by date (yyyy-MM-dd), workouts keyed by start (yyyy-MM-dd HH:mm). */
-data class HealthLog(val recovery: Map<String, RecoveryDay> = emptyMap(), val workouts: Map<String, WorkoutHeart> = emptyMap())
+data class HealthLog(
+    val recovery: Map<String, RecoveryDay> = emptyMap(),
+    val workouts: Map<String, WorkoutHeart> = emptyMap(),
+    /** Body measurements keyed by date; each value is in display units (weight in the profile's unit, lengths in cm). */
+    val body: Map<String, BodyDay> = emptyMap(),
+    /** Mood and energy (1-5) keyed by date, with an optional note. */
+    val checkins: Map<String, CheckIn> = emptyMap(),
+)
+
+/** Body measurements for one date. A null field was not measured that day. */
+data class BodyDay(val weight: Double? = null, val waist: Double? = null, val chest: Double? = null, val arms: Double? = null, val bodyFat: Double? = null)
+
+/** Daily check-in: mood and energy, 1 (low) to 5 (high). */
+data class CheckIn(val mood: Int, val energy: Int, val note: String = "")
 
 data class Profile(
     val age: Double = 22.0,

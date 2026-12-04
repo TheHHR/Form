@@ -536,6 +536,8 @@ class VaultFormat(private val catalog: Catalog) {
     fun parseHealth(text: String?): HealthLog {
         val recovery = LinkedHashMap<String, RecoveryDay>()
         val workouts = LinkedHashMap<String, WorkoutHeart>()
+        val body = LinkedHashMap<String, BodyDay>()
+        val checkins = LinkedHashMap<String, CheckIn>()
         var section = ""
         var day: String? = null
         for (raw in readLines(text)) {
@@ -549,16 +551,32 @@ class VaultFormat(private val catalog: Catalog) {
                 }
                 continue
             }
+            val body1 = stripImportDash(line)
+            if (section == "body" || section == "check-ins") {
+                // One line per date: "- 2026-12-05 · weight 74.2 · waist 82 · ..." or "- 2026-12-05 · mood 4 · energy 3 · note text".
+                val parts = body1.split("·").map { it.trim() }
+                val date = parts.firstOrNull()?.takeIf { isValidDate(it) } ?: continue
+                val fields = parts.drop(1).associate { p -> p.substringBefore(" ") to p.substringAfter(" ", "") }
+                if (section == "body") {
+                    fun num(k: String) = fields[k]?.toDoubleOrNull()?.takeIf { it > 0 }
+                    body[date] = BodyDay(num("weight"), num("waist"), num("chest"), num("arms"), num("bodyfat"))
+                } else {
+                    val mood = fields["mood"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
+                    val energy = fields["energy"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
+                    checkins[date] = CheckIn(mood, energy, fields["note"].orEmpty())
+                }
+                continue
+            }
             val d = day ?: continue
-            val body = stripImportDash(line)
+            val text1 = body1
             when (section) {
                 "recovery" -> {
                     if (!isValidDate(d)) continue
                     val cur = recovery[d] ?: RecoveryDay()
-                    val sleep = Regex("^sleep\\s+(\\d+)h\\s+(\\d+)m").find(body)
-                    val bed = Regex("\\bbed\\s+(\\d{1,2}:\\d{2})").find(body)?.groupValues?.get(1)
-                    val wake = Regex("\\bwake\\s+(\\d{1,2}:\\d{2})").find(body)?.groupValues?.get(1)
-                    val rhr = Regex("^resting hr\\s+(\\d+)\\s*bpm").find(body)?.groupValues?.get(1)?.toIntOrNull()
+                    val sleep = Regex("^sleep\\s+(\\d+)h\\s+(\\d+)m").find(text1)
+                    val bed = Regex("\\bbed\\s+(\\d{1,2}:\\d{2})").find(text1)?.groupValues?.get(1)
+                    val wake = Regex("\\bwake\\s+(\\d{1,2}:\\d{2})").find(text1)?.groupValues?.get(1)
+                    val rhr = Regex("^resting hr\\s+(\\d+)\\s*bpm").find(text1)?.groupValues?.get(1)?.toIntOrNull()
                     recovery[d] = cur.copy(
                         sleepMin = sleep?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() } ?: cur.sleepMin,
                         bedtime = bed ?: cur.bedtime, wake = wake ?: cur.wake, restingHr = rhr ?: cur.restingHr,
@@ -566,15 +584,15 @@ class VaultFormat(private val catalog: Catalog) {
                 }
                 "workouts" -> {
                     val cur = workouts[d]
-                    val avg = Regex("^avg\\s+(\\d+)\\s*bpm.*peak\\s+(\\d+)\\s*bpm").find(body)
-                    val zones = Regex("^zones\\s+(.+?)\\s*min$").find(body)?.groupValues?.get(1)
+                    val avg = Regex("^avg\\s+(\\d+)\\s*bpm.*peak\\s+(\\d+)\\s*bpm").find(text1)
+                    val zones = Regex("^zones\\s+(.+?)\\s*min$").find(text1)?.groupValues?.get(1)
                         ?.split("/")?.mapNotNull { it.trim().toIntOrNull() }
                     if (avg != null) workouts[d] = WorkoutHeart(avg.groupValues[1].toInt(), avg.groupValues[2].toInt(), cur?.zoneMin.orEmpty())
                     else if (zones != null && cur != null) workouts[d] = cur.copy(zoneMin = zones)
                 }
             }
         }
-        return HealthLog(recovery, workouts)
+        return HealthLog(recovery, workouts, body, checkins)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -605,8 +623,33 @@ class VaultFormat(private val catalog: Catalog) {
                 lines.add("")
             }
         }
+        val bodyDays = h.body.filterValues { listOfNotNull(it.weight, it.waist, it.chest, it.arms, it.bodyFat).isNotEmpty() }
+        if (bodyDays.isNotEmpty()) {
+            lines.add("## Body"); lines.add("")
+            for (date in bodyDays.keys.sorted()) {
+                val b = bodyDays.getValue(date)
+                val parts = mutableListOf(date)
+                b.weight?.let { parts += "weight ${jsNum(it)}" }
+                b.waist?.let { parts += "waist ${jsNum(it)}" }
+                b.chest?.let { parts += "chest ${jsNum(it)}" }
+                b.arms?.let { parts += "arms ${jsNum(it)}" }
+                b.bodyFat?.let { parts += "bodyfat ${jsNum(it)}" }
+                lines.add("- " + parts.joinToString(" · "))
+            }
+            lines.add("")
+        }
+        if (h.checkins.isNotEmpty()) {
+            lines.add("## Check-ins"); lines.add("")
+            for (date in h.checkins.keys.sorted()) {
+                val c = h.checkins.getValue(date)
+                val note = sanitizeVaultName(c.note).take(200)
+                lines.add("- $date · mood ${c.mood} · energy ${c.energy}" + if (note.isNotEmpty()) " · note $note" else "")
+            }
+            lines.add("")
+        }
         return lines.joinToString("\n").trim() + "\n"
     }
+
 
     // ---------------------------------------------------------------- config
 

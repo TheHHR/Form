@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.thehhr.form.data.ActiveWorkout
 import com.thehhr.form.data.Catalog
+import com.thehhr.form.data.BodyDay
+import com.thehhr.form.data.CheckIn
 import com.thehhr.form.data.DayLog
 import com.thehhr.form.data.Defaults
 import com.thehhr.form.data.DeviceStore
@@ -471,6 +473,17 @@ class FormStore private constructor(val app: Application) {
     }
     fun saveWorkoutHeart(key: String, w: WorkoutHeart) = update(VaultFile.Health) { d ->
         d.copy(health = d.health.copy(workouts = d.health.workouts + (key to w)))
+    }
+
+    /** Body measurements for one date. Fields left null keep what was saved; a null for weight is not written. */
+    fun saveBody(date: String, b: BodyDay) = update(VaultFile.Health) { d ->
+        val cur = d.health.body[date] ?: BodyDay()
+        val merged = BodyDay(b.weight ?: cur.weight, b.waist ?: cur.waist, b.chest ?: cur.chest, b.arms ?: cur.arms, b.bodyFat ?: cur.bodyFat)
+        d.copy(health = d.health.copy(body = d.health.body + (date to merged)))
+    }
+
+    fun saveCheckIn(date: String, c: CheckIn) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(checkins = d.health.checkins + (date to c)))
     }
 
     // ------------------------------------------------------------------ settings
