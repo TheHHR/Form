@@ -531,6 +531,83 @@ class VaultFormat(private val catalog: Catalog) {
         return lines.joinToString("\n").trim() + "\n"
     }
 
+    // ---------------------------------------------------------------- health (health.md)
+
+    fun parseHealth(text: String?): HealthLog {
+        val recovery = LinkedHashMap<String, RecoveryDay>()
+        val workouts = LinkedHashMap<String, WorkoutHeart>()
+        var section = ""
+        var day: String? = null
+        for (raw in readLines(text)) {
+            val line = raw.trim()
+            val h = heading.find(line)
+            if (h != null) {
+                val t = h.groupValues[2].trim()
+                when (h.groupValues[1].length) {
+                    2 -> { section = t.lowercase(); day = null }
+                    3 -> day = t
+                }
+                continue
+            }
+            val d = day ?: continue
+            val body = stripImportDash(line)
+            when (section) {
+                "recovery" -> {
+                    if (!isValidDate(d)) continue
+                    val cur = recovery[d] ?: RecoveryDay()
+                    val sleep = Regex("^sleep\\s+(\\d+)h\\s+(\\d+)m").find(body)
+                    val bed = Regex("\\bbed\\s+(\\d{1,2}:\\d{2})").find(body)?.groupValues?.get(1)
+                    val wake = Regex("\\bwake\\s+(\\d{1,2}:\\d{2})").find(body)?.groupValues?.get(1)
+                    val rhr = Regex("^resting hr\\s+(\\d+)\\s*bpm").find(body)?.groupValues?.get(1)?.toIntOrNull()
+                    recovery[d] = cur.copy(
+                        sleepMin = sleep?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() } ?: cur.sleepMin,
+                        bedtime = bed ?: cur.bedtime, wake = wake ?: cur.wake, restingHr = rhr ?: cur.restingHr,
+                    )
+                }
+                "workouts" -> {
+                    val cur = workouts[d]
+                    val avg = Regex("^avg\\s+(\\d+)\\s*bpm.*peak\\s+(\\d+)\\s*bpm").find(body)
+                    val zones = Regex("^zones\\s+(.+?)\\s*min$").find(body)?.groupValues?.get(1)
+                        ?.split("/")?.mapNotNull { it.trim().toIntOrNull() }
+                    if (avg != null) workouts[d] = WorkoutHeart(avg.groupValues[1].toInt(), avg.groupValues[2].toInt(), cur?.zoneMin.orEmpty())
+                    else if (zones != null && cur != null) workouts[d] = cur.copy(zoneMin = zones)
+                }
+            }
+        }
+        return HealthLog(recovery, workouts)
+    }
+
+    fun writeHealth(h: HealthLog): String {
+        val lines = mutableListOf("# Health", "")
+        val days = h.recovery.filterValues { it.sleepMin != null || it.restingHr != null || it.bedtime != null || it.wake != null }
+        if (days.isNotEmpty()) {
+            lines.add("## Recovery"); lines.add("")
+            for (date in days.keys.sorted()) {
+                val r = days.getValue(date)
+                lines.add("### $date")
+                r.sleepMin?.let { s ->
+                    val parts = mutableListOf("sleep ${s / 60}h ${s % 60}m")
+                    r.bedtime?.let { parts += "bed $it" }
+                    r.wake?.let { parts += "wake $it" }
+                    lines.add("- " + parts.joinToString(" · "))
+                }
+                r.restingHr?.let { lines.add("- resting hr $it bpm") }
+                lines.add("")
+            }
+        }
+        if (h.workouts.isNotEmpty()) {
+            lines.add("## Workouts"); lines.add("")
+            for (key in h.workouts.keys.sorted()) {
+                val w = h.workouts.getValue(key)
+                lines.add("### $key")
+                lines.add("- avg ${w.avg} bpm · peak ${w.peak} bpm")
+                if (w.zoneMin.isNotEmpty()) lines.add("- zones ${w.zoneMin.joinToString(" / ")} min")
+                lines.add("")
+            }
+        }
+        return lines.joinToString("\n").trim() + "\n"
+    }
+
     // ---------------------------------------------------------------- config
 
     data class ParsedConfig(

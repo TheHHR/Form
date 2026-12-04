@@ -110,6 +110,15 @@ data class MealEntry(
 
 data class DayLog(val water: Double = 0.0, val meals: List<MealEntry> = emptyList())
 
+/** Health Connect recovery for one day (health.md). A null field means no data, or no permission for it. */
+data class RecoveryDay(val sleepMin: Int? = null, val bedtime: String? = null, val wake: String? = null, val restingHr: Int? = null)
+
+/** Heart rate across one finished workout (health.md). zoneMin: minutes in each zone, 50-60% up to 90%+ of max heart rate. */
+data class WorkoutHeart(val avg: Int, val peak: Int, val zoneMin: List<Int> = emptyList())
+
+/** health.md: recovery keyed by date (yyyy-MM-dd), workouts keyed by start (yyyy-MM-dd HH:mm). */
+data class HealthLog(val recovery: Map<String, RecoveryDay> = emptyMap(), val workouts: Map<String, WorkoutHeart> = emptyMap())
+
 data class Profile(
     val age: Double = 22.0,
     val sex: String = "m",
@@ -159,12 +168,13 @@ data class Prefs(
     val hiddenEquipment: List<String> = emptyList(),
 )
 
-/** Everything that lives in the 5 vault files. */
+/** Everything that lives in the 6 vault files. */
 data class VaultData(
     val routines: List<Routine> = emptyList(),
     val logs: List<ProgressLog> = emptyList(),
     val meals: List<Meal> = emptyList(),
     val history: Map<String, DayLog> = emptyMap(),
+    val health: HealthLog = HealthLog(),
     val profile: Profile = Profile(),
     /** Day of week (0 = Sunday) -> routine id. */
     val schedule: Map<Int, String> = emptyMap(),

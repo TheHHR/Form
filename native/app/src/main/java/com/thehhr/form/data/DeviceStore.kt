@@ -19,6 +19,10 @@ class DeviceStore(context: Context) {
     var healthEnabled: Boolean
         get() = prefs.getBoolean("health_enabled", false)
         set(v) = prefs.edit().putBoolean("health_enabled", v).apply()
+    /** Recovery reads (sleep, resting heart rate, heart rate in workouts) into health.md. */
+    var recoveryEnabled: Boolean
+        get() = prefs.getBoolean("recovery_enabled", false)
+        set(v) = prefs.edit().putBoolean("recovery_enabled", v).apply()
     /** Keep the on-device "Form" calendar in step with the weekly schedule. */
     var calendarSync: Boolean
         get() = prefs.getBoolean("calendar_sync", false)

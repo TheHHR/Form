@@ -7,8 +7,11 @@ import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.MealType
 import androidx.health.connect.client.records.NutritionRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.HeightRecord
 import androidx.health.connect.client.records.StepsRecord
@@ -20,12 +23,15 @@ import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Mass
 import com.thehhr.form.data.ActiveWorkout
 import com.thehhr.form.data.MealEntry
+import com.thehhr.form.data.RecoveryDay
+import com.thehhr.form.data.WorkoutHeart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Optional Health Connect sync (off by default): writes finished workouts and logged meals, reads the
@@ -47,6 +53,12 @@ object HealthSync {
     val activityPermissions = setOf(
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+    )
+    /** Read-only, for the Recovery switch: sleep, resting heart rate, and heart rate inside finished workouts. */
+    val recoveryPermissions = setOf(
+        HealthPermission.getReadPermission(SleepSessionRecord::class),
+        HealthPermission.getReadPermission(RestingHeartRateRecord::class),
+        HealthPermission.getReadPermission(HeartRateRecord::class),
     )
 
     /**
@@ -118,6 +130,28 @@ object HealthSync {
         )))
     }
 
+    /** Recovery switch on: today's sleep and resting heart rate go to health.md. Runs on load and on resume. */
+    fun syncRecovery(store: FormStore) {
+        if (!store.device.recoveryEnabled || !available(store.app)) return
+        store.launch {
+            val today = LocalDate.now()
+            val r = recovery(store.app, today) ?: return@launch
+            store.saveRecovery(today.toString(), r)
+        }
+    }
+
+    /** Recovery switch on: heart rate inside a finished workout's window goes to health.md, keyed by its start time. */
+    fun readWorkoutHeart(store: FormStore, w: ActiveWorkout, end: Long) {
+        if (!store.device.recoveryEnabled || !available(store.app)) return
+        val age = store.data.profile.age
+        store.launch {
+            val start = w.startedAt
+            val heart = workoutHeart(store.app, start, maxOf(end, start + 60_000), age) ?: return@launch
+            val key = Instant.ofEpochMilli(start).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            store.saveWorkoutHeart(key, heart)
+        }
+    }
+
     /** Diary entries have no time of day: today's use "now", past days a fixed time per meal slot. */
     fun mealTime(date: String, category: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): Instant {
         val d = LocalDate.parse(date)
@@ -175,6 +209,55 @@ object HealthSync {
         runCatching {
             client(ctx).readRecords(ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.before(Instant.now()), ascendingOrder = false, pageSize = 1))
                 .records.firstOrNull()?.weight?.inKilograms
+        }.getOrNull()
+    }
+
+    /**
+     * Last night's sleep (attributed to the wake-up date), resting heart rate for [date], all read-only. Each part is
+     * null without its permission or data. Sleep runs from 18:00 the day before to 18:00 on [date] so a night is counted once.
+     */
+    suspend fun recovery(ctx: Context, date: LocalDate): RecoveryDay? = withContext(Dispatchers.IO) {
+        val granted = granted(ctx)
+        val zone = ZoneId.systemDefault()
+        val from = date.minusDays(1).atTime(18, 0).atZone(zone).toInstant()
+        val to = date.atTime(18, 0).atZone(zone).toInstant()
+        val sleep = if (HealthPermission.getReadPermission(SleepSessionRecord::class) !in granted) null else runCatching {
+            client(ctx).readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(from, to))).records
+                .maxByOrNull { it.endTime }
+        }.getOrNull()
+        val rhr = if (HealthPermission.getReadPermission(RestingHeartRateRecord::class) !in granted) null else runCatching {
+            client(ctx).readRecords(ReadRecordsRequest(RestingHeartRateRecord::class, TimeRangeFilter.between(from, to))).records
+                .lastOrNull()?.beatsPerMinute?.toInt()
+        }.getOrNull()
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        if (sleep == null && rhr == null) null else RecoveryDay(
+            sleepMin = sleep?.let { java.time.Duration.between(it.startTime, it.endTime).toMinutes().toInt() },
+            bedtime = sleep?.startTime?.atZone(zone)?.format(clock),
+            wake = sleep?.endTime?.atZone(zone)?.format(clock),
+            restingHr = rhr,
+        )
+    }
+
+    /**
+     * Average and peak heart rate inside one workout window, and minutes in each zone (counted from the record samples).
+     * Zones use the 220-minus-age estimate. Null without permission or samples. Only the window is read, never the whole day.
+     */
+    suspend fun workoutHeart(ctx: Context, startMs: Long, endMs: Long, age: Double): WorkoutHeart? = withContext(Dispatchers.IO) {
+        if (HealthPermission.getReadPermission(HeartRateRecord::class) !in granted(ctx)) return@withContext null
+        runCatching {
+            val samples = client(ctx).readRecords(ReadRecordsRequest(HeartRateRecord::class,
+                TimeRangeFilter.between(Instant.ofEpochMilli(startMs), Instant.ofEpochMilli(endMs)))).records
+                .flatMap { r -> r.samples.map { it.time.toEpochMilli() to it.beatsPerMinute.toInt() } }.sortedBy { it.first }
+            if (samples.isEmpty()) return@runCatching null
+            val max = (220 - age).coerceAtLeast(120.0)
+            val zones = IntArray(5)
+            // Each sample counts for the gap until the next one (capped at 2 min so a dropout doesn't count as time).
+            samples.zipWithNext().forEach { (a, b) ->
+                val pct = a.second / max
+                val zone = when { pct >= 0.9 -> 4; pct >= 0.8 -> 3; pct >= 0.7 -> 2; pct >= 0.6 -> 1; pct >= 0.5 -> 0; else -> -1 }
+                if (zone >= 0) zones[zone] += ((b.first - a.first).coerceAtMost(120_000L) / 60_000L).toInt()
+            }
+            WorkoutHeart(samples.map { it.second }.average().toInt(), samples.maxOf { it.second }, zones.toList())
         }.getOrNull()
     }
 

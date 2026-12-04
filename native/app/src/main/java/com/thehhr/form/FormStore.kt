@@ -15,6 +15,8 @@ import com.thehhr.form.data.Meal
 import com.thehhr.form.data.MealEntry
 import com.thehhr.form.data.Prefs
 import com.thehhr.form.data.Profile
+import com.thehhr.form.data.RecoveryDay
+import com.thehhr.form.data.WorkoutHeart
 import com.thehhr.form.data.WorkoutSummary
 import com.thehhr.form.data.ProgressLog
 import com.thehhr.form.data.Rest
@@ -43,7 +45,7 @@ import kotlinx.coroutines.withContext
 
 enum class VaultFile(val fileName: String) {
     Routines("routines.md"), Meals("meals.md"), TrainingLogs("training_logs.md"),
-    NutritionDiary("nutrition_diary.md"), Config("config.md"),
+    NutritionDiary("nutrition_diary.md"), Config("config.md"), Health("health.md"),
 }
 
 sealed interface Status {
@@ -197,12 +199,13 @@ class FormStore private constructor(val app: Application) {
                 data = parse(texts)
                 onDisk.putAll(texts)
                 if (!onboarded) finishOnboarding() // existing data: its settings are already set up, skip the setup pages
-                val missing = texts.filterValues { it == null }.keys
+                val missing = texts.filterValues { it == null }.keys - VaultFile.Health // health.md is created on first write
                 if (missing.isNotEmpty()) message = "Missing: ${missing.joinToString { it.fileName }}. Check your vault folder."
             }
             status = Status.Ready
             if (device.healthImportPending) { device.healthImportPending = false; scope.launch { message = HealthSync.importProfile(this@FormStore) } }
             device.lastAccent = data.prefs.accent
+            HealthSync.syncRecovery(this)
             putWorkout(workout?.takeIf { w -> data.routines.any { it.id == w.routineId } && recent(w) })
             completeExpiredSetTimer()
         } catch (e: Exception) {
@@ -227,6 +230,7 @@ class FormStore private constructor(val app: Application) {
             logs = format.parseTrainingLogs(texts[VaultFile.TrainingLogs]),
             meals = meals,
             history = format.parseNutritionDiary(texts[VaultFile.NutritionDiary]),
+            health = format.parseHealth(texts[VaultFile.Health]),
             customExercises = customs,
         )
         return format.applyConfig(cfg, base)
@@ -237,6 +241,7 @@ class FormStore private constructor(val app: Application) {
         VaultFile.Meals -> format.writeMeals(d.meals)
         VaultFile.TrainingLogs -> format.writeTrainingLogs(d.logs, d.prefs.units)
         VaultFile.NutritionDiary -> format.writeNutritionDiary(d.history)
+        VaultFile.Health -> format.writeHealth(d.health)
         VaultFile.Config -> format.writeConfig(d)
     }
 
@@ -273,7 +278,7 @@ class FormStore private constructor(val app: Application) {
 
     /** Picks up edits made outside the app (another device syncing the folder, a text editor). */
     fun onResume() {
-        if (status == Status.Ready) completeExpiredSetTimer()
+        if (status == Status.Ready) { completeExpiredSetTimer(); HealthSync.syncRecovery(this) }
         if (status != Status.Ready || pending.isNotEmpty()) return
         scope.launch {
             val texts = runCatching { withContext(Dispatchers.IO) { VaultFile.entries.associateWith { vault.read(it.fileName) } } }.getOrNull() ?: return@launch
@@ -455,6 +460,18 @@ class FormStore private constructor(val app: Application) {
     }
     fun addWater(date: String, ml: Double) = editDay(date) { it.copy(water = (it.water + ml).coerceIn(0.0, 50000.0)) }
     fun newMealEntryId() = format.freshMealId()
+
+    // ------------------------------------------------------------------ health (health.md)
+
+    /** Stores what Health Connect said for one day or workout; null fields keep what was there. */
+    fun saveRecovery(date: String, r: RecoveryDay) = update(VaultFile.Health) { d ->
+        val cur = d.health.recovery[date] ?: RecoveryDay()
+        val merged = RecoveryDay(r.sleepMin ?: cur.sleepMin, r.bedtime ?: cur.bedtime, r.wake ?: cur.wake, r.restingHr ?: cur.restingHr)
+        d.copy(health = d.health.copy(recovery = d.health.recovery + (date to merged)))
+    }
+    fun saveWorkoutHeart(key: String, w: WorkoutHeart) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(workouts = d.health.workouts + (key to w)))
+    }
 
     // ------------------------------------------------------------------ settings
 
@@ -674,7 +691,7 @@ class FormStore private constructor(val app: Application) {
         if (r != null && summary != null) {
             val items = WorkoutLogic.entries(w, r).map { it.item }.filter { it.exerciseId !in w.skipped }
             update(VaultFile.TrainingLogs) { d -> d.copy(logs = items.fold(d.logs) { acc, item -> WorkoutLogic.syncLog(acc, w, item) }) }
-            if (summary.done > 0) { HealthSync.writeWorkout(this, w, System.currentTimeMillis()); Haptics.workoutDone(app) }
+            if (summary.done > 0) { HealthSync.writeWorkout(this, w, System.currentTimeMillis()); HealthSync.readWorkoutHeart(this, w, System.currentTimeMillis()); Haptics.workoutDone(app) }
         }
         putWorkout(null)
         return summary
