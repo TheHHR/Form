@@ -215,6 +215,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
             }
         }
         item { BodyCard(vm) }
+        item { HealthCard(vm) }
         // An empty range already says "Nothing logged here yet." up top, so Muscles and History are left out
         // instead of repeating it; they animate back in when you move to a range with training.
         if (rangeLogs.isNotEmpty()) item(key = "muscles-title") { SectionTitle("Muscles", Modifier.animateItem()) }

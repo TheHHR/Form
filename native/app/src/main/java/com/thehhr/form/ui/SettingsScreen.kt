@@ -284,7 +284,7 @@ private fun HealthSettings(vm: FormStore) {
         GroupedItem(0, 1, supporting = { Text("Install or update Health Connect to sync workouts and meals.") }) { Text("Health Connect not available") }
         return
     }
-    SwitchItem(0, 3, "Sync to Health Connect", "Write finished workouts and logged meals and show steps", enabled) { on ->
+    SwitchItem(0, 4, "Sync to Health Connect", "Write finished workouts and logged meals and show steps", enabled) { on ->
         if (!on) { enabled = false; vm.device.healthEnabled = false }
         else scope.launch {
             val want = HealthSync.permissions + HealthSync.activityRequest(ctx)
@@ -299,18 +299,22 @@ private fun HealthSettings(vm: FormStore) {
         if (ok) HealthSync.syncRecovery(vm)
         vm.message = if (ok) "Recovery connected" else "Recovery permissions not granted"
     }
-    SwitchItem(1, 3, "Recovery", "Sleep, resting heart rate and heart rate in workouts, saved to health.md", recovery) { on ->
+    SwitchItem(1, 4, "Recovery", "Sleep, resting heart rate and heart rate in workouts, saved to health.md", recovery) { on ->
         if (!on) { recovery = false; vm.device.recoveryEnabled = false }
         else scope.launch {
             if (HealthSync.granted(ctx).containsAll(HealthSync.recoveryPermissions)) { recovery = true; vm.device.recoveryEnabled = true; HealthSync.syncRecovery(vm) }
             else requestRecovery.launch(HealthSync.recoveryPermissions)
         }
     }
+    var cycle by remember { mutableStateOf(vm.device.cycleEnabled) }
+    SwitchItem(2, 4, "Cycle tracking", "Off by default. Period start dates are saved to health.md", cycle) { on ->
+        cycle = on; vm.device.cycleEnabled = on
+    }
     val askProfile = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
         if (granted.any { it in HealthSync.profilePermissions }) scope.launch { vm.message = HealthSync.importProfile(vm) }
         else vm.message = "Health Connect access not granted"
     }
-    GroupedItem(2, 3, onClick = {
+    GroupedItem(3, 4, onClick = {
         scope.launch {
             if (HealthSync.granted(ctx).any { it in HealthSync.profilePermissions }) vm.message = HealthSync.importProfile(vm)
             else askProfile.launch(HealthSync.profilePermissions)

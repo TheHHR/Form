@@ -23,6 +23,10 @@ class DeviceStore(context: Context) {
     var recoveryEnabled: Boolean
         get() = prefs.getBoolean("recovery_enabled", false)
         set(v) = prefs.edit().putBoolean("recovery_enabled", v).apply()
+    /** Cycle tracking (opt-in, off by default). The cycle section is only written once this is on. */
+    var cycleEnabled: Boolean
+        get() = prefs.getBoolean("cycle_enabled", false)
+        set(v) = prefs.edit().putBoolean("cycle_enabled", v).apply()
     /** Keep the on-device "Form" calendar in step with the weekly schedule. */
     var calendarSync: Boolean
         get() = prefs.getBoolean("calendar_sync", false)
