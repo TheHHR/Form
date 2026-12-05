@@ -7,14 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.thehhr.form.data.ActiveWorkout
 import com.thehhr.form.data.Catalog
-import com.thehhr.form.data.BodyDay
-import com.thehhr.form.data.BloodPressure
-import com.thehhr.form.data.CheckIn
-import com.thehhr.form.data.CycleLog
-import com.thehhr.form.data.DoseLog
-import com.thehhr.form.data.Medication
-import com.thehhr.form.data.Symptom
-import com.thehhr.form.data.WeeklyReport
 import com.thehhr.form.data.DayLog
 import com.thehhr.form.data.Defaults
 import com.thehhr.form.data.DeviceStore
@@ -481,56 +473,6 @@ class FormStore private constructor(val app: Application) {
         d.copy(health = d.health.copy(workouts = d.health.workouts + (key to w)))
     }
 
-    /** Body measurements for one date. Fields left null keep what was saved; a null for weight is not written. */
-    fun saveBody(date: String, b: BodyDay) = update(VaultFile.Health) { d ->
-        val cur = d.health.body[date] ?: BodyDay()
-        val merged = BodyDay(b.weight ?: cur.weight, b.waist ?: cur.waist, b.chest ?: cur.chest, b.arms ?: cur.arms, b.bodyFat ?: cur.bodyFat)
-        d.copy(health = d.health.copy(body = d.health.body + (date to merged)))
-    }
-
-    fun saveCheckIn(date: String, c: CheckIn) = update(VaultFile.Health) { d ->
-        d.copy(health = d.health.copy(checkins = d.health.checkins + (date to c)))
-    }
-
-    /** Latest blood pressure reading for [date] (Health Connect or entered). */
-    fun saveBloodPressure(date: String, bp: BloodPressure) = update(VaultFile.Health) { d ->
-        d.copy(health = d.health.copy(bloodPressure = d.health.bloodPressure + (date to bp)))
-    }
-
-    fun saveMedication(m: Medication) = update(VaultFile.Health) { d ->
-        val id = m.id.ifEmpty { "med-${System.currentTimeMillis()}" }
-        val clean = m.copy(id = id, name = m.name.trim().take(40).ifEmpty { "Medication" })
-        d.copy(health = d.health.copy(medications = if (d.health.medications.any { it.id == id }) d.health.medications.map { if (it.id == id) clean else it } else d.health.medications + clean))
-    }
-
-    fun deleteMedication(id: String) = update(VaultFile.Health) { d ->
-        d.copy(health = d.health.copy(medications = d.health.medications.filter { it.id != id }))
-    }
-
-    /** Records a dose as taken or skipped. The same medication, date and time is replaced, not doubled. */
-    fun logDose(dose: DoseLog) = update(VaultFile.Health) { d ->
-        val kept = d.health.doses.filterNot { it.date == dose.date && it.time == dose.time && it.medId == dose.medId }
-        d.copy(health = d.health.copy(doses = kept + dose))
-    }
-
-    fun saveSymptom(s: Symptom) = update(VaultFile.Health) { d ->
-        val id = s.id.ifEmpty { "sym-${System.currentTimeMillis()}" }
-        val clean = s.copy(id = id, area = s.area.trim().take(30).ifEmpty { "Other" }, note = s.note.trim().take(200))
-        d.copy(health = d.health.copy(symptoms = if (d.health.symptoms.any { it.id == id }) d.health.symptoms.map { if (it.id == id) clean else it } else d.health.symptoms + clean))
-    }
-
-    /** Stores the week's summary. Replaces an earlier report for the same week. */
-    fun saveWeeklyReport(r: WeeklyReport) = update(VaultFile.Health) { d ->
-        d.copy(health = d.health.copy(reports = d.health.reports.filterNot { it.weekStart == r.weekStart } + r))
-    }
-
-    /** Logs a period start. Only written while cycle tracking is on (see DeviceStore.cycleEnabled). */
-    fun logPeriodStart(date: String) {
-        if (!device.cycleEnabled) return
-        update(VaultFile.Health) { d ->
-            d.copy(health = d.health.copy(cycle = CycleLog((d.health.cycle.periodStarts + date).distinct().sorted())))
-        }
-    }
 
     // ------------------------------------------------------------------ settings
 

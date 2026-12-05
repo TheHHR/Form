@@ -536,14 +536,6 @@ class VaultFormat(private val catalog: Catalog) {
     fun parseHealth(text: String?): HealthLog {
         val recovery = LinkedHashMap<String, RecoveryDay>()
         val workouts = LinkedHashMap<String, WorkoutHeart>()
-        val body = LinkedHashMap<String, BodyDay>()
-        val checkins = LinkedHashMap<String, CheckIn>()
-        val bp = LinkedHashMap<String, BloodPressure>()
-        val meds = mutableListOf<Medication>()
-        val doses = mutableListOf<DoseLog>()
-        val symptoms = mutableListOf<Symptom>()
-        val reports = mutableListOf<WeeklyReport>()
-        val cycleStarts = mutableListOf<String>()
         var section = ""
         var day: String? = null
         for (raw in readLines(text)) {
@@ -553,74 +545,12 @@ class VaultFormat(private val catalog: Catalog) {
                 val t = h.groupValues[2].trim()
                 when (h.groupValues[1].length) {
                     2 -> { section = t.lowercase(); day = null }
-                    3 -> {
-                        day = t
-                        if (section == "medication") meds += Medication(id = "", name = t, dose = "", times = emptyList())
-                        if (section == "weekly reports") reports += WeeklyReport(t.removePrefix("Week of ").trim(), emptyList())
-                    }
+                    3 -> day = t
                 }
                 continue
             }
-            val body1 = stripImportDash(line)
-            when (section) {
-                "medication" -> {
-                    val cur = meds.lastOrNull() ?: continue
-                    val m = Regex("^(id|dose|times):\\s*(.*)$").find(body1) ?: continue
-                    meds[meds.lastIndex] = when (m.groupValues[1]) {
-                        "id" -> cur.copy(id = cleanId(m.groupValues[2]))
-                        "dose" -> cur.copy(dose = m.groupValues[2])
-                        else -> cur.copy(times = m.groupValues[2].split(",").map { it.trim() }.filter { Regex("^\\d{1,2}:\\d{2}$").matches(it) })
-                    }
-                    continue
-                }
-                "weekly reports" -> {
-                    if (reports.isEmpty()) continue
-                    val last = reports.last()
-                    reports[reports.lastIndex] = last.copy(lines = last.lines + body1)
-                    continue
-                }
-                "blood pressure" -> {
-                    val m = Regex("^(\\d{4}-\\d{2}-\\d{2})\\s*·\\s*(\\d{2,3})/(\\d{2,3})").find(body1) ?: continue
-                    bp[m.groupValues[1]] = BloodPressure(m.groupValues[2].toInt(), m.groupValues[3].toInt())
-                    continue
-                }
-                "doses" -> {
-                    val p = body1.split("·").map { it.trim() }
-                    if (p.size >= 4 && isValidDate(p[0])) doses += DoseLog(p[0], p[2], p[1], p[3] == "taken")
-                    continue
-                }
-                "symptoms" -> {
-                    val p = body1.split("·").map { it.trim() }
-                    if (p.size < 4 || !isValidDate(p[0])) continue
-                    val id = p.firstOrNull { it.startsWith("id ") }?.substring(3) ?: continue
-                    val sev = p.firstOrNull { it.startsWith("severity ") }?.substring(9)?.toIntOrNull()?.takeIf { it in 1..3 } ?: continue
-                    val ex = p.firstOrNull { it.startsWith("exercise ") }?.substring(9)?.let { cleanId(it) }
-                    val note = p.firstOrNull { it.startsWith("note ") }?.substring(5).orEmpty()
-                    symptoms += Symptom(id, p[0], p[2], sev, ex, note, p.contains("resolved"))
-                    continue
-                }
-                "cycle" -> {
-                    Regex("^period starts\\s+(\\d{4}-\\d{2}-\\d{2})").find(body1)?.let { cycleStarts += it.groupValues[1] }
-                    continue
-                }
-            }
-            if (section == "body" || section == "check-ins") {
-                // One line per date: "- 2026-12-05 · weight 74.2 · waist 82 · ..." or "- 2026-12-05 · mood 4 · energy 3 · note text".
-                val parts = body1.split("·").map { it.trim() }
-                val date = parts.firstOrNull()?.takeIf { isValidDate(it) } ?: continue
-                val fields = parts.drop(1).associate { p -> p.substringBefore(" ") to p.substringAfter(" ", "") }
-                if (section == "body") {
-                    fun num(k: String) = fields[k]?.toDoubleOrNull()?.takeIf { it > 0 }
-                    body[date] = BodyDay(num("weight"), num("waist"), num("chest"), num("arms"), num("bodyfat"))
-                } else {
-                    val mood = fields["mood"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
-                    val energy = fields["energy"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
-                    checkins[date] = CheckIn(mood, energy, fields["note"].orEmpty())
-                }
-                continue
-            }
+            val text1 = stripImportDash(line)
             val d = day ?: continue
-            val text1 = body1
             when (section) {
                 "recovery" -> {
                     if (!isValidDate(d)) continue
@@ -644,7 +574,7 @@ class VaultFormat(private val catalog: Catalog) {
                 }
             }
         }
-        return HealthLog(recovery, workouts, body, checkins, bp, meds, doses, symptoms, reports, CycleLog(cycleStarts))
+        return HealthLog(recovery, workouts)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -674,80 +604,6 @@ class VaultFormat(private val catalog: Catalog) {
                 if (w.zoneMin.isNotEmpty()) lines.add("- zones ${w.zoneMin.joinToString(" / ")} min")
                 lines.add("")
             }
-        }
-        val bodyDays = h.body.filterValues { listOfNotNull(it.weight, it.waist, it.chest, it.arms, it.bodyFat).isNotEmpty() }
-        if (bodyDays.isNotEmpty()) {
-            lines.add("## Body"); lines.add("")
-            for (date in bodyDays.keys.sorted()) {
-                val b = bodyDays.getValue(date)
-                val parts = mutableListOf(date)
-                b.weight?.let { parts += "weight ${jsNum(it)}" }
-                b.waist?.let { parts += "waist ${jsNum(it)}" }
-                b.chest?.let { parts += "chest ${jsNum(it)}" }
-                b.arms?.let { parts += "arms ${jsNum(it)}" }
-                b.bodyFat?.let { parts += "bodyfat ${jsNum(it)}" }
-                lines.add("- " + parts.joinToString(" · "))
-            }
-            lines.add("")
-        }
-        if (h.checkins.isNotEmpty()) {
-            lines.add("## Check-ins"); lines.add("")
-            for (date in h.checkins.keys.sorted()) {
-                val c = h.checkins.getValue(date)
-                val note = sanitizeVaultName(c.note).take(200)
-                lines.add("- $date · mood ${c.mood} · energy ${c.energy}" + if (note.isNotEmpty()) " · note $note" else "")
-            }
-            lines.add("")
-        }
-        if (h.bloodPressure.isNotEmpty()) {
-            lines.add("## Blood pressure"); lines.add("")
-            for (date in h.bloodPressure.keys.sorted()) {
-                val b = h.bloodPressure.getValue(date)
-                lines.add("- $date · ${b.systolic}/${b.diastolic} mmHg")
-            }
-            lines.add("")
-        }
-        if (h.medications.isNotEmpty()) {
-            lines.add("## Medication"); lines.add("")
-            for (m in h.medications) {
-                lines.add("### ${sanitizeVaultName(m.name).take(40)}")
-                lines.add("- id: ${m.id}")
-                lines.add("- dose: ${sanitizeVaultName(m.dose).take(40)}")
-                lines.add("- times: ${m.times.joinToString(", ")}")
-                lines.add("")
-            }
-        }
-        if (h.doses.isNotEmpty()) {
-            lines.add("## Doses"); lines.add("")
-            for (d in h.doses.sortedWith(compareBy({ it.date }, { it.time }))) {
-                lines.add("- ${d.date} · ${d.time} · ${d.medId} · ${if (d.taken) "taken" else "skipped"}")
-            }
-            lines.add("")
-        }
-        if (h.symptoms.isNotEmpty()) {
-            lines.add("## Symptoms"); lines.add("")
-            for (s in h.symptoms.sortedBy { it.date }) {
-                val parts = mutableListOf(s.date, "id ${s.id}", sanitizeVaultName(s.area).take(30), "severity ${s.severity}")
-                s.exerciseId?.let { parts += "exercise $it" }
-                if (s.resolved) parts += "resolved"
-                val note = sanitizeVaultName(s.note).take(200)
-                if (note.isNotEmpty()) parts += "note $note"
-                lines.add("- " + parts.joinToString(" · "))
-            }
-            lines.add("")
-        }
-        if (h.reports.isNotEmpty()) {
-            lines.add("## Weekly reports"); lines.add("")
-            for (r in h.reports.sortedBy { it.weekStart }) {
-                lines.add("### Week of ${r.weekStart}")
-                r.lines.forEach { lines.add("- ${sanitizeVaultName(it).take(200)}") }
-                lines.add("")
-            }
-        }
-        if (h.cycle.periodStarts.isNotEmpty()) {
-            lines.add("## Cycle"); lines.add("")
-            h.cycle.periodStarts.sorted().forEach { lines.add("- period starts $it") }
-            lines.add("")
         }
         return lines.joinToString("\n").trim() + "\n"
     }

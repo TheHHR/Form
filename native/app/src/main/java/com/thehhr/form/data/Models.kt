@@ -120,42 +120,7 @@ data class WorkoutHeart(val avg: Int, val peak: Int, val zoneMin: List<Int> = em
 data class HealthLog(
     val recovery: Map<String, RecoveryDay> = emptyMap(),
     val workouts: Map<String, WorkoutHeart> = emptyMap(),
-    /** Body measurements keyed by date; each value is in display units (weight in the profile's unit, lengths in cm). */
-    val body: Map<String, BodyDay> = emptyMap(),
-    /** Mood and energy (1-5) keyed by date, with an optional note. */
-    val checkins: Map<String, CheckIn> = emptyMap(),
-    /** Blood pressure keyed by date (latest reading that day). */
-    val bloodPressure: Map<String, BloodPressure> = emptyMap(),
-    val medications: List<Medication> = emptyList(),
-    val doses: List<DoseLog> = emptyList(),
-    val symptoms: List<Symptom> = emptyList(),
-    val reports: List<WeeklyReport> = emptyList(),
-    val cycle: CycleLog = CycleLog(),
 )
-
-/** Body measurements for one date. A null field was not measured that day. */
-data class BodyDay(val weight: Double? = null, val waist: Double? = null, val chest: Double? = null, val arms: Double? = null, val bodyFat: Double? = null)
-
-/** Daily check-in: mood and energy, 1 (low) to 5 (high). */
-data class CheckIn(val mood: Int, val energy: Int, val note: String = "")
-
-/** Blood pressure reading in mmHg (from Health Connect, one per day: the latest). */
-data class BloodPressure(val systolic: Int, val diastolic: Int)
-
-/** A medication or supplement on the schedule. times: "HH:mm" entries. */
-data class Medication(val id: String, val name: String, val dose: String, val times: List<String>)
-
-/** One dose taken or skipped, keyed by date. */
-data class DoseLog(val date: String, val medId: String, val time: String, val taken: Boolean)
-
-/** A symptom or niggle. area: body area; severity 1 (mild) to 3 (severe); exerciseId when linked. */
-data class Symptom(val id: String, val date: String, val area: String, val severity: Int, val exerciseId: String? = null, val note: String = "", val resolved: Boolean = false)
-
-/** Weekly summary written by Form: the week's start date and the key numbers. */
-data class WeeklyReport(val weekStart: String, val lines: List<String>)
-
-/** Cycle log (opt-in): period start dates. */
-data class CycleLog(val periodStarts: List<String> = emptyList())
 
 data class Profile(
     val age: Double = 22.0,
