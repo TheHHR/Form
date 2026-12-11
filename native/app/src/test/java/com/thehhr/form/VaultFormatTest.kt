@@ -201,6 +201,14 @@ class VaultFormatTest {
         assertEquals(com.thehhr.form.data.HealthLog(), format.parseHealth(format.writeHealth(com.thehhr.form.data.HealthLog()))) // none written when unset
     }
 
+    @Test fun fastsRoundTrip() {
+        val h = com.thehhr.form.data.HealthLog(fasts = listOf(com.thehhr.form.data.Fast("2026-12-05 20:00", "2026-12-06 12:10"),
+            com.thehhr.form.data.Fast("2026-12-06 20:00")), fastGoalH = 18)
+        val out = format.writeHealth(h)
+        assertTrue(out.contains("- goal 18h\n- 2026-12-05 20:00 → 2026-12-06 12:10\n- 2026-12-06 20:00 →"))
+        assertEquals(h, format.parseHealth(out))
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

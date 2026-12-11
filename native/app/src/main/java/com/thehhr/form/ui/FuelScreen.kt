@@ -95,6 +95,7 @@ import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Medication
@@ -457,6 +458,7 @@ private fun HealthGlance(vm: FormStore, date: String) {
                 Glance(Icons.Rounded.Medication, if (open == 0) "All taken" else "$open due", "Medication")
             }
             if (h.habits.isNotEmpty()) { any = true; Glance(Icons.Rounded.CheckCircle, "$habitsDone/${h.habits.size}", "Habits done") }
+            HealthLogic.ongoingFast(h)?.let { f -> any = true; Glance(Icons.Rounded.HourglassTop, HealthTrends.duration(HealthLogic.fastMinutes(f, java.time.LocalDateTime.now())) + " fast", "Fasting") }
             if (mood != null) { any = true; Glance(Icons.Rounded.Mood, HealthLogic.MOODS[mood.mood - 1], "Mood") }
             else if (today) { any = true; Glance(Icons.Rounded.Mood, "Check in", null) }
             if (!any) Glance(Icons.Rounded.Favorite, "Health", null)

@@ -122,6 +122,24 @@ object AiClient {
 
 /** Validates model output (untrusted): everything is clamped, ids checked against the catalog. */
 object AiParse {
+    /**
+     * Sleep, mood and energy, and open symptoms between [from] and [to] (only what the coach was allowed to read), or
+     * null when there's none. Notes stay as written; the prompt marks them untrusted.
+     */
+    fun healthSummary(h: HealthLog, from: java.time.LocalDate, to: java.time.LocalDate): JSONObject? {
+        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { it.toString() }.toList()
+        val out = JSONObject()
+        val sleep = JSONArray().also { a -> days.forEach { d -> HealthLogic.night(h, d)?.let { a.put(JSONObject().put("date", d).put("hours", Math.round(it.minutes / 6.0) / 10.0)) } } }
+        if (sleep.length() > 0) out.put("sleep", sleep)
+        val moods = JSONArray().also { a -> days.forEach { d -> h.checkins[d]?.let { c -> a.put(JSONObject().put("date", d).put("mood", c.mood).put("energy", c.energy)) } } }
+        if (moods.length() > 0) out.put("checkins", moods)
+        val open = h.symptoms.filter { !it.resolved }
+        if (open.isNotEmpty()) out.put("symptoms", JSONArray().also { a ->
+            open.forEach { s -> a.put(JSONObject().put("area", s.area).put("severity", HealthLogic.SEVERITY[s.severity - 1]).put("since", s.date).put("note", s.note)) }
+        })
+        return out.takeIf { it.length() > 0 }
+    }
+
     private fun jsonObject(raw: String, what: String): JSONObject {
         val t = raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val s = t.indexOf('{'); val e = t.lastIndexOf('}')

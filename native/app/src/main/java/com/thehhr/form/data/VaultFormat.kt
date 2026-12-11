@@ -538,7 +538,7 @@ class VaultFormat(private val catalog: Catalog) {
     // ---------------------------------------------------------------- health (health.md)
 
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
-    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle", "entered", "goals")
+    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle", "entered", "goals", "fasting")
     private val clock = Regex("^\\d{2}:\\d{2}$")
     private val WEEKDAYS = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
@@ -559,6 +559,8 @@ class VaultFormat(private val catalog: Catalog) {
         val periods = mutableListOf<String>()
         val manual = LinkedHashMap<String, ManualDay>()
         var stepGoal: Int? = null
+        val fasts = mutableListOf<Fast>()
+        var fastGoal: Int? = null
         var sleepGoal: Int? = null
         val extra = mutableListOf<String>()
         var section = ""
@@ -597,6 +599,13 @@ class VaultFormat(private val catalog: Catalog) {
                     "as needed" -> cur.copy(asNeeded = value.trim().lowercase() in setOf("yes", "true"))
                     "stock" -> cur.copy(stock = value.trim().toIntOrNull()?.coerceIn(0, 9999))
                     else -> cur.copy(perDose = value.trim().toIntOrNull()?.coerceIn(1, 20) ?: 1)
+                }
+                continue
+            }
+            if (section == "fasting") {
+                Regex("^goal\\s+(\\d+)h").find(text1)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 8..72 }?.let { fastGoal = it }
+                Regex("^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})\\s*→\\s*(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})?").find(text1)?.let { m ->
+                    fasts += Fast(m.groupValues[1], m.groupValues[2].takeIf { it.isNotEmpty() })
                 }
                 continue
             }
@@ -683,7 +692,8 @@ class VaultFormat(private val catalog: Catalog) {
         return HealthLog(recovery, workouts, body, checkins, bp, symptoms,
             meds.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, doses,
             habits.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, habitDays.filterValues { it.isNotEmpty() },
-            periods.distinct().sorted(), manual, stepGoal, sleepGoal?.takeIf { it in 60..16 * 60 }, extra)
+            periods.distinct().sorted(), manual, stepGoal, sleepGoal?.takeIf { it in 60..16 * 60 },
+            fasts.sortedBy { it.start }.distinctBy { it.start }, fastGoal, extra)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -812,6 +822,12 @@ class VaultFormat(private val catalog: Catalog) {
             lines.add("## Goals"); lines.add("")
             h.stepGoal?.let { lines.add("- steps $it") }
             h.sleepGoalMin?.let { lines.add("- sleep ${it / 60}h ${it % 60}m") }
+            lines.add("")
+        }
+        if (h.fasts.isNotEmpty() || h.fastGoalH != null) {
+            lines.add("## Fasting"); lines.add("")
+            h.fastGoalH?.let { lines.add("- goal ${it}h") }
+            h.fasts.sortedBy { it.start }.forEach { f -> lines.add("- ${f.start} →" + (f.end?.let { " $it" } ?: "")) }
             lines.add("")
         }
         if (h.periodStarts.isNotEmpty()) {

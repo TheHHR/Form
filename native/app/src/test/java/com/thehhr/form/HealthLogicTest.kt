@@ -172,4 +172,31 @@ class HealthLogicTest {
         assertEquals("Steps: 7,000 a day", lines[2])
         assertEquals("Medication: 57% of doses taken (4 of 7)", lines[3])
     }
+
+    @Test fun fastsCountMinutesToTheirEndOrNow() {
+        val done = com.thehhr.form.data.Fast("2026-12-05 20:00", "2026-12-06 12:10")
+        val running = com.thehhr.form.data.Fast("2026-12-06 20:00")
+        assertEquals(16 * 60 + 10, HealthLogic.fastMinutes(done, java.time.LocalDateTime.parse("2026-12-09T00:00")))
+        assertEquals(12 * 60 + 40, HealthLogic.fastMinutes(running, java.time.LocalDateTime.parse("2026-12-07T08:40")))
+        val h = com.thehhr.form.data.HealthLog(fasts = listOf(done, running))
+        assertEquals(running, HealthLogic.ongoingFast(h))
+        assertEquals(null, HealthLogic.ongoingFast(h.copy(fasts = listOf(done))))
+        assertEquals(16, HealthLogic.fastGoal(h))
+    }
+
+    @Test fun coachHealthSummaryHasOnlyTheRangeAndOpenSymptoms() {
+        val h = com.thehhr.form.data.HealthLog(
+            recovery = mapOf("2026-12-05" to com.thehhr.form.data.RecoveryDay(sleepMin = 450), "2026-12-01" to com.thehhr.form.data.RecoveryDay(sleepMin = 300)),
+            checkins = mapOf("2026-12-06" to com.thehhr.form.data.CheckIn(4, 3)),
+            symptoms = listOf(com.thehhr.form.data.Symptom("a", "2026-12-04", "Knee", 2, note = "after squats"),
+                com.thehhr.form.data.Symptom("b", "2026-11-01", "Back", 1, resolved = true)),
+        )
+        val j = com.thehhr.form.data.AiParse.healthSummary(h, LocalDate.parse("2026-12-04"), LocalDate.parse("2026-12-10"))!!
+        assertEquals(1, j.getJSONArray("sleep").length())
+        assertEquals(7.5, j.getJSONArray("sleep").getJSONObject(0).getDouble("hours"), 0.001)
+        assertEquals(4, j.getJSONArray("checkins").getJSONObject(0).getInt("mood"))
+        assertEquals("Knee", j.getJSONArray("symptoms").getJSONObject(0).getString("area"))
+        assertEquals(1, j.getJSONArray("symptoms").length()) // resolved ones stay out
+        assertEquals(null, com.thehhr.form.data.AiParse.healthSummary(com.thehhr.form.data.HealthLog(), LocalDate.parse("2026-12-04"), LocalDate.parse("2026-12-10")))
+    }
 }

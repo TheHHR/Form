@@ -27,6 +27,10 @@ class DeviceStore(context: Context) {
     var vitalsBackfilled: Boolean
         get() = prefs.getBoolean("vitals_backfilled", false)
         set(v) = prefs.edit().putBoolean("vitals_backfilled", v).apply()
+    /** The AI coach may read sleep, mood and symptoms with the training (off until switched on in the AI sheet). */
+    var aiHealth: Boolean
+        get() = prefs.getBoolean("ai_health", false)
+        set(v) = prefs.edit().putBoolean("ai_health", v).apply()
     /** The two-week Recovery backfill has run on this device (it runs once). */
     var recoveryBackfilled: Boolean
         get() = prefs.getBoolean("recovery_backfilled", false)

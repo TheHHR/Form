@@ -24,6 +24,7 @@ import com.thehhr.form.data.Medication
 import com.thehhr.form.data.DoseLog
 import com.thehhr.form.data.Habit
 import com.thehhr.form.data.ManualDay
+import com.thehhr.form.data.Fast
 import com.thehhr.form.data.HealthLogic
 import com.thehhr.form.data.WorkoutHeart
 import com.thehhr.form.data.WorkoutSummary
@@ -221,6 +222,7 @@ class FormStore private constructor(val app: Application) {
             device.lastAccent = data.prefs.accent
             HealthSync.syncRecovery(this)
             MedReminders.schedule(app, this)
+            Fasting.schedule(app, this)
             putWorkout(workout?.takeIf { w -> data.routines.any { it.id == w.routineId } && recent(w) })
             completeExpiredSetTimer()
         } catch (e: Exception) {
@@ -581,6 +583,32 @@ class FormStore private constructor(val app: Application) {
     fun saveManual(date: String, change: (ManualDay) -> ManualDay) = update(VaultFile.Health) { d ->
         val next = change(d.health.manual[date] ?: ManualDay())
         d.copy(health = d.health.copy(manual = if (next.isEmpty) d.health.manual - date else d.health.manual + (date to next)))
+    }
+
+    /** Starts a fast now (one at a time); its goal alarm is set. */
+    fun startFast() {
+        if (HealthLogic.ongoingFast(data.health) != null) return
+        val now = HealthLogic.stampOf(java.time.LocalDateTime.now())
+        update(VaultFile.Health) { d -> d.copy(health = d.health.copy(fasts = (d.health.fasts + Fast(now)).takeLast(90))) }
+        Fasting.schedule(app, this)
+    }
+
+    /** Ends the running fast now. */
+    fun endFast() {
+        val f = HealthLogic.ongoingFast(data.health) ?: return
+        val now = HealthLogic.stampOf(java.time.LocalDateTime.now())
+        update(VaultFile.Health) { d -> d.copy(health = d.health.copy(fasts = d.health.fasts.map { if (it.start == f.start) it.copy(end = now) else it })) }
+        Fasting.schedule(app, this)
+    }
+
+    fun deleteFast(start: String) {
+        update(VaultFile.Health) { d -> d.copy(health = d.health.copy(fasts = d.health.fasts.filter { it.start != start })) }
+        Fasting.schedule(app, this)
+    }
+
+    fun setFastGoal(hours: Int) {
+        update(VaultFile.Health) { d -> d.copy(health = d.health.copy(fastGoalH = hours)) }
+        Fasting.schedule(app, this)
     }
 
     /** Daily step and sleep goals (null: back to the default). */

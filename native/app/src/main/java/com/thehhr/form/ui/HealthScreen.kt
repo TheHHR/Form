@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.layout.width
@@ -153,6 +154,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
         readTick++; com.thehhr.form.HealthSync.syncRecovery(vm)
     }
     var editingGoals by remember { mutableStateOf(false) }
+    var pickingFastGoal by remember { mutableStateOf(false) }
     val stepGoal = HealthLogic.stepGoal(health)
     val sleepGoal = HealthLogic.sleepGoal(health)
     val entered = health.manual[date]
@@ -274,6 +276,32 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                     TextButton(shapes = ButtonDefaults.shapes(), onClick = { editingGoals = true }) {
                         Text("Goals · ${"%,d".format(stepGoal)} steps · ${HealthTrends.duration(sleepGoal)} sleep")
                     }
+                }
+            }
+            // Fasting timer: start and end here; a notification says when the goal is reached.
+            item(key = "fast-title") { SectionTitle("Fasting") { TextButton(shapes = ButtonDefaults.shapes(), onClick = { pickingFastGoal = true }) { Text("Goal ${HealthLogic.fastGoal(health)}h") } } }
+            item(key = "fast") {
+                val running = HealthLogic.ongoingFast(health)
+                // Ticks every 30 s while a fast runs, so the time and the bar move on screen.
+                var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }
+                androidx.compose.runtime.LaunchedEffect(running) { while (running != null) { now = java.time.LocalDateTime.now(); kotlinx.coroutines.delay(30_000) } }
+                val goalH = HealthLogic.fastGoal(health)
+                if (running != null) {
+                    val min = HealthLogic.fastMinutes(running, now)
+                    val ends = HealthLogic.timeOf(running.start).plusHours(goalH.toLong())
+                    GroupedItem(0, 1, leading = { HealthBadge(Icons.Rounded.HourglassTop, highlighted = min >= goalH * 60) },
+                        supporting = { Column {
+                            Text("Since ${running.start.takeLast(5)} · " + if (min >= goalH * 60) "goal reached" else "goal at ${"%02d:%02d".format(ends.hour, ends.minute)}")
+                            GoalBar(min / (goalH * 60f))
+                        } },
+                        trailing = { FilledTonalButton(onClick = { vm.endFast() }, shapes = ButtonDefaults.shapes()) { Text("End") } },
+                    ) { Text("${HealthTrends.duration(min)} fasting", style = MaterialTheme.typography.titleMediumEmphasized) }
+                } else {
+                    val last = health.fasts.lastOrNull()
+                    GroupedItem(0, 1, leading = { HealthBadge(Icons.Rounded.HourglassTop) },
+                        supporting = { Text(last?.let { "Last: ${HealthTrends.duration(HealthLogic.fastMinutes(it, now))}, ended ${(it.end ?: "").takeLast(5)}" } ?: "Start when you finish eating") },
+                        trailing = { Button(onClick = { vm.startFast() }, shapes = ButtonDefaults.shapes()) { Text("Start") } },
+                    ) { Text("Not fasting", style = MaterialTheme.typography.titleMedium) }
                 }
             }
             // The day's doses: take one here (or from its reminder); tap a row to edit the medication.
@@ -470,6 +498,14 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     }
     if (checkingIn) CheckInSheet(vm, date) { checkingIn = false }
     if (editingGoals) GoalsSheet(vm) { editingGoals = false }
+    if (pickingFastGoal) FormSheet(onDismissRequest = { pickingFastGoal = false }) {
+        val close = LocalSheetClose.current
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Fasting goal", style = MaterialTheme.typography.titleMediumEmphasized)
+            ChoiceGroup(listOf(12, 14, 16, 18, 20).map { it to "${it}h" }, HealthLogic.fastGoal(health), { h -> close { vm.setFastGoal(h) } })
+            Text("A notification says when a running fast reaches it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     when (entering) {
         "steps" -> EnterNumberSheet("Steps · ${dayName(vm, date)}", hcSteps?.let { "Health Connect counted ${"%,d".format(it)}." }, "Steps", "steps",
             entered?.steps, 0..200_000, "Use Health Connect's count", { n -> vm.saveManual(date) { it.copy(steps = n) } },
