@@ -23,6 +23,10 @@ class DeviceStore(context: Context) {
     var recoveryEnabled: Boolean
         get() = prefs.getBoolean("recovery_enabled", false)
         set(v) = prefs.edit().putBoolean("recovery_enabled", v).apply()
+    /** The two-week Recovery backfill has run on this device (it runs once). */
+    var recoveryBackfilled: Boolean
+        get() = prefs.getBoolean("recovery_backfilled", false)
+        set(v) = prefs.edit().putBoolean("recovery_backfilled", v).apply()
     /** Notifications when a medication dose is due (on by default; Health screen). */
     var medReminders: Boolean
         get() = prefs.getBoolean("med_reminders", true)
