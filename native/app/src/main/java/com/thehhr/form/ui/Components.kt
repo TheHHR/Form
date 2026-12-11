@@ -57,6 +57,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.launch
+import androidx.graphics.shapes.toPath
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -579,6 +581,24 @@ fun Modifier.onHold(label: String?, action: () -> Unit): Modifier = this
             if (up == null) action()
         }
     }
+
+/**
+ * A shape partway between two Material shapes ([progress] 0 = the first, 1 = the second): the M3 Expressive shape morph.
+ * Clip with it while [progress] animates and the outline flows from one shape into the other.
+ */
+class MorphShape(private val morph: androidx.graphics.shapes.Morph, private val progress: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                               density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val path = morph.toPath(progress.coerceIn(0f, 1f)).asComposePath()
+        path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(size.width, size.height) })
+        return androidx.compose.ui.graphics.Outline.Generic(path)
+    }
+}
+
+/** Circle to 9-sided cookie: what a picked swatch or day turns into. */
+val CircleToCookie by lazy {
+    androidx.graphics.shapes.Morph(androidx.compose.material3.MaterialShapes.Circle.normalized(), androidx.compose.material3.MaterialShapes.Cookie9Sided.normalized())
+}
 
 /** Badges, checks and FABs pop in and out with the theme's fast springs (scale and fade), never the generic defaults. */
 @Composable

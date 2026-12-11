@@ -474,10 +474,15 @@ private fun MonthGrid(month: YearMonth, weekStart: Int, logged: Set<String>, tod
                         val key = day.toString()
                         val has = key in logged
                         val sel = key == selected
+                        // The picked day morphs into a cookie and fades to the accent, like the picked bar's badge.
+                        val shape by androidx.compose.animation.core.animateFloatAsState(if (sel) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dayShape")
+                        val fill by androidx.compose.animation.animateColorAsState(
+                            when { sel -> MaterialTheme.colorScheme.primary; has -> MaterialTheme.colorScheme.primaryContainer; else -> MaterialTheme.colorScheme.surface.copy(alpha = 0f) },
+                            MaterialTheme.motionScheme.fastEffectsSpec(), label = "dayFill")
                         Box(
-                            Modifier.size(36.dp).clip(CircleShape)
+                            Modifier.size(36.dp).clip(MorphShape(CircleToCookie, shape))
                                 .then(if (day == today && !sel) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-                                .background(when { sel -> MaterialTheme.colorScheme.primary; has -> MaterialTheme.colorScheme.primaryContainer; else -> MaterialTheme.colorScheme.surface.copy(alpha = 0f) })
+                                .background(fill)
                                 .clickable(enabled = has) { onDay(key) }
                                 .semantics { contentDescription = displayDate(key) + if (has) ", trained" else "" },
                             contentAlignment = Alignment.Center,

@@ -251,10 +251,13 @@ fun AccentPicker(vm: FormStore) {
             val selected = prefs.accent == name
             val scale by androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0.82f,
                 MaterialTheme.motionScheme.fastSpatialSpec(), label = "accent")
+            // The pick morphs from a circle into a cookie (not a cut between the two shapes).
+            val morph by androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0f,
+                MaterialTheme.motionScheme.defaultSpatialSpec(), label = "accentShape")
             Box(
                 // Shrinks to fit: eight 44 dp swatches overflow a phone-width row.
                 Modifier.weight(1f, fill = false).widthIn(max = 44.dp).aspectRatio(1f).graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clip((if (selected) MaterialShapes.Cookie9Sided else MaterialShapes.Circle).toShape())
+                    .clip(MorphShape(CircleToCookie, morph))
                     .background(colors.first)
                     .clickable(enabled = !vm.dynamicColor) { vm.setPrefs(vm.data.prefs.copy(accent = name)) }
                     .semantics { role = Role.RadioButton; contentDescription = "Accent $name" + if (selected) ", selected" else "" },

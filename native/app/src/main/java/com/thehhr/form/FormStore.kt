@@ -471,7 +471,10 @@ class FormStore private constructor(val app: Application) {
         editDay(date) { it.copy(meals = it.meals.filter { m -> m.id != id }) }
         HealthSync.deleteMeal(this, id)
         // One tap removes it, so the snackbar offers it back.
-        if (entry != null) say(if (entry.isSkipPlaceholder) "${entry.category} no longer skipped" else "Removed ${entry.name}") { logMeal(date, entry) }
+        // A "Skipped" row comes back as a skip, not as a 0 kcal meal written to Health Connect.
+        if (entry != null) say(if (entry.isSkipPlaceholder) "${entry.category} no longer skipped" else "Removed ${entry.name}") {
+            if (entry.isSkipPlaceholder) skipMeal(date, entry.category) else logMeal(date, entry)
+        }
     }
     fun addWater(date: String, ml: Double) = editDay(date) { it.copy(water = (it.water + ml).coerceIn(0.0, 50000.0)) }
     fun newMealEntryId() = format.freshMealId()

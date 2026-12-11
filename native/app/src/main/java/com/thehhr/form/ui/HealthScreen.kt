@@ -111,7 +111,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     androidx.lifecycle.compose.LifecycleResumeEffect(date, readTick) {
         val job = scope.launch {
             if (vm.device.healthEnabled) {
-                stepsAllowed = com.thehhr.form.HealthSync.granted(ctx).containsAll(com.thehhr.form.HealthSync.activityPermissions)
+                stepsAllowed = com.thehhr.form.HealthSync.stepsPermission in com.thehhr.form.HealthSync.granted(ctx)
                 hcSteps = com.thehhr.form.HealthSync.activity(ctx, ld)?.steps
             }
         }
@@ -163,7 +163,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                             else -> "Not recorded · tap to enter"
                         }) },
                         trailing = {
-                            if (vm.device.healthEnabled && !stepsAllowed && entered?.steps == null)
+                            if (vm.device.healthEnabled && !stepsAllowed && steps == null)
                                 FilledTonalButton(onClick = { askSteps.launch(com.thehhr.form.HealthSync.activityRequest(ctx)) }, shapes = ButtonDefaults.shapes()) { Text("Allow") }
                             else EditIcon("Edit steps") { editingSteps = true }
                         },

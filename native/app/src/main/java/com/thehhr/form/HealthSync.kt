@@ -54,6 +54,8 @@ object HealthSync {
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
     )
+    /** Steps alone (Home and the Health page count steps; active calories are a separate grant). */
+    val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     /** Read-only, for the Recovery switch: sleep, resting heart rate, and heart rate inside finished workouts. */
     val recoveryPermissions = setOf(
         HealthPermission.getReadPermission(SleepSessionRecord::class),

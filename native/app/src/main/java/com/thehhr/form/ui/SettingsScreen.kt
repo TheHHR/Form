@@ -268,7 +268,7 @@ private fun HealthSettings(vm: FormStore) {
         GroupedItem(0, 1, supporting = { Text("Install or update Health Connect to sync workouts and meals.") }) { Text("Health Connect not available") }
         return
     }
-    SwitchItem(0, 3, "Sync to Health Connect", "Write finished workouts and logged meals and show steps", enabled) { on ->
+    SwitchItem(0, 3, "Sync to Health Connect", "Writes finished workouts and logged meals; reads steps and active calories", enabled) { on ->
         if (!on) { enabled = false; vm.device.healthEnabled = false }
         else scope.launch {
             val want = HealthSync.permissions + HealthSync.activityRequest(ctx)
