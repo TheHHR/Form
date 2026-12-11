@@ -89,6 +89,6 @@ class HealthLogicTest {
         // 2026-12-05 07:30:45 UTC
         val start = java.time.LocalDateTime.of(2026, 12, 5, 7, 30, 45).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
         assertEquals("2026-12-05 07:30", HealthLogic.workoutKey(start, java.time.ZoneOffset.UTC))
-        assertEquals("2026-12-05 11:00", HealthLogic.workoutKey(start, java.time.ZoneId.of("Asia/Yerevan"))) // UTC+4, rounded down
+        assertEquals("2026-12-05 11:30", HealthLogic.workoutKey(start, java.time.ZoneId.of("Asia/Yerevan"))) // UTC+4; seconds dropped
     }
 }
