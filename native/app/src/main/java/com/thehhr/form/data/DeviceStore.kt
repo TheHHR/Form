@@ -23,6 +23,10 @@ class DeviceStore(context: Context) {
     var recoveryEnabled: Boolean
         get() = prefs.getBoolean("recovery_enabled", false)
         set(v) = prefs.edit().putBoolean("recovery_enabled", v).apply()
+    /** Notifications when a medication dose is due (on by default; Health screen). */
+    var medReminders: Boolean
+        get() = prefs.getBoolean("med_reminders", true)
+        set(v) = prefs.edit().putBoolean("med_reminders", v).apply()
     /** Cycle tracking on this device (off by default; Health screen). */
     var cycleEnabled: Boolean
         get() = prefs.getBoolean("cycle_enabled", false)

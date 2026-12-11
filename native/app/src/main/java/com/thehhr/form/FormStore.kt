@@ -213,6 +213,7 @@ class FormStore private constructor(val app: Application) {
             if (device.healthImportPending) { device.healthImportPending = false; scope.launch { message = HealthSync.importProfile(this@FormStore) } }
             device.lastAccent = data.prefs.accent
             HealthSync.syncRecovery(this)
+            MedReminders.schedule(app, this)
             putWorkout(workout?.takeIf { w -> data.routines.any { it.id == w.routineId } && recent(w) })
             completeExpiredSetTimer()
         } catch (e: Exception) {
@@ -508,22 +509,29 @@ class FormStore private constructor(val app: Application) {
     }
 
     /** Adds a medication (empty id: it starts today) or replaces the one with the same id. */
-    fun saveMedication(m: Medication) = update(VaultFile.Health) { d ->
-        val clean = m.copy(id = m.id.ifEmpty { "m${System.currentTimeMillis()}" }, name = m.name.trim().take(40).ifEmpty { "Medication" },
-            dose = m.dose.trim().take(40), times = m.times.distinct().sorted(), since = m.since ?: todayKey)
-        val list = d.health.medications
-        d.copy(health = d.health.copy(medications = if (list.any { it.id == clean.id }) list.map { if (it.id == clean.id) clean else it } else list + clean))
+    fun saveMedication(m: Medication) {
+        update(VaultFile.Health) { d ->
+            val clean = m.copy(id = m.id.ifEmpty { "m${System.currentTimeMillis()}" }, name = m.name.trim().take(40).ifEmpty { "Medication" },
+                dose = m.dose.trim().take(40), times = m.times.distinct().sorted(), since = m.since ?: todayKey)
+            val list = d.health.medications
+            d.copy(health = d.health.copy(medications = if (list.any { it.id == clean.id }) list.map { if (it.id == clean.id) clean else it } else list + clean))
+        }
+        MedReminders.schedule(app, this)
     }
 
     /** Removes the medication from the schedule; its logged doses stay as history. */
-    fun deleteMedication(id: String) = update(VaultFile.Health) { d ->
-        d.copy(health = d.health.copy(medications = d.health.medications.filter { it.id != id }))
+    fun deleteMedication(id: String) {
+        update(VaultFile.Health) { d -> d.copy(health = d.health.copy(medications = d.health.medications.filter { it.id != id })) }
+        MedReminders.schedule(app, this)
     }
 
     /** Marks one dose taken or skipped; null clears it back to due. */
-    fun logDose(date: String, medId: String, time: String, taken: Boolean?) = update(VaultFile.Health) { d ->
-        val kept = d.health.doses.filterNot { it.date == date && it.medId == medId && it.time == time }
-        d.copy(health = d.health.copy(doses = if (taken == null) kept else kept + DoseLog(date, medId, time, taken)))
+    fun logDose(date: String, medId: String, time: String, taken: Boolean?) {
+        update(VaultFile.Health) { d ->
+            val kept = d.health.doses.filterNot { it.date == date && it.medId == medId && it.time == time }
+            d.copy(health = d.health.copy(doses = if (taken == null) kept else kept + DoseLog(date, medId, time, taken)))
+        }
+        MedReminders.schedule(app, this) // a dose ticked off before its time needs no reminder
     }
 
     fun saveHabit(h: Habit) = update(VaultFile.Health) { d ->

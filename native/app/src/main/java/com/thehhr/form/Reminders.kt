@@ -88,6 +88,10 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Reminders.schedule(ctx, DeviceStore(ctx))
+            // Medication times live in the vault, so this one waits for it to load.
+            val store = FormStore.get(ctx)
+            val pending = goAsync()
+            store.launch { try { store.whenReady(timeoutMs = 40_000) { MedReminders.schedule(ctx, this) } } finally { pending.finish() } }
         }
     }
 }

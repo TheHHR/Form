@@ -79,6 +79,8 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
     var habit by remember { mutableStateOf<Habit?>(null) }
     val today = java.time.LocalDate.now()
     var cycleOn by remember { mutableStateOf(vm.device.cycleEnabled) }
+    var remind by remember { mutableStateOf(vm.device.medReminders) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var pickingPeriod by remember { mutableStateOf(false) }
     val cycle = remember(health) { HealthLogic.cycle(health.periodStarts, today) }
     val sleep = remember(health) { HealthTrends.sleep(health) }
@@ -110,9 +112,16 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
                 ) { Text(m.name, style = MaterialTheme.typography.titleSmall) }
             }
             if (health.medications.isEmpty()) item(key = "med-empty") { EmptyNote("Add a medication or supplement to tick it off on Home each day.") }
-            else item(key = "med-note") {
-                Text("Taken: the share of doses ticked off over the last 7 days.", Modifier.padding(start = 4.dp, top = 8.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else {
+                item(key = "med-note") {
+                    Text("Taken: the share of doses ticked off over the last 7 days.", Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                item(key = "med-remind") {
+                    GroupedItem(0, 1, onClick = { remind = !remind; vm.device.medReminders = remind; com.thehhr.form.MedReminders.schedule(ctx, vm) },
+                        supporting = { Text("A notification when a dose is due, with Taken") },
+                        trailing = { androidx.compose.material3.Switch(remind, onCheckedChange = null) }) { Text("Reminders") }
+                }
             }
 
             item(key = "habit-title") { SectionTitle("Habits") { TextButton(onClick = { habit = Habit("", "") }) { Text("Add") } } }
