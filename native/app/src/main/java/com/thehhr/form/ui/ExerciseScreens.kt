@@ -184,16 +184,20 @@ fun LibraryScreen(vm: FormStore, nav: Nav, pick: Pick?, f: LibraryFilters) {
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, if (pick is Pick.ToRoutine) 96.dp else 24.dp)) {
             item {
-                TextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (query.isNotEmpty()) ({ IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } }) else null,
-                    placeholder = { Text("Search name, muscle or tag", maxLines = 1) },
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = TextFieldDefaults.colors(focusedIndicatorColor = MaterialTheme.colorScheme.surface.copy(alpha = 0f),
-                        unfocusedIndicatorColor = MaterialTheme.colorScheme.surface.copy(alpha = 0f)),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // The M3 search bar (docked: it stays in the list; results are the list below it), with the keyboard's Search key.
+                val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+                androidx.compose.material3.DockedSearchBar(
+                    inputField = {
+                        androidx.compose.material3.SearchBarDefaults.InputField(
+                            query = query, onQueryChange = { query = it }, onSearch = { keyboard?.hide() },
+                            expanded = false, onExpandedChange = {},
+                            placeholder = { Text("Search name, muscle or tag", maxLines = 1) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            trailingIcon = if (query.isNotEmpty()) ({ IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } }) else null,
+                        )
+                    },
+                    expanded = false, onExpandedChange = {}, modifier = Modifier.fillMaxWidth(),
+                ) {}
             }
             item {
                 // Three scrollable rows like the original app: toggles + category, muscle, equipment (+ tags when any exist).
@@ -313,7 +317,7 @@ fun LogRow(vm: FormStore, log: ProgressLog, index: Int, count: Int, showName: Bo
         leading = if (showName) ({ ExerciseImage(vm.exercise(log.exerciseId), size = 56.dp) }) else null,
         supporting = { Text(WorkoutLogic.formatLog(log, vm.data.prefs.units) + if (log.notes.isNotEmpty()) " · ${log.notes}" else "") },
         trailing = { IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { confirm = true }) { Icon(Icons.Rounded.Delete, "Delete log") } },
-    ) { Text(if (showName) exTitle(vm.exercise(log.exerciseId)) else displayDate(log.date), style = MaterialTheme.typography.titleSmall) }
+    ) { Text(if (showName) exTitle(vm.exercise(log.exerciseId)) else displayDate(log.date), style = MaterialTheme.typography.titleMedium) }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         icon = { Icon(Icons.Rounded.Delete, null) },

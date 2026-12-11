@@ -82,6 +82,8 @@ class FormStore private constructor(val app: Application) {
     var data by mutableStateOf(VaultData()); private set
     // Restored straight away so rest +30s / skip from the notification work before the vault loads.
     var workout by mutableStateOf(device.loadWorkout()?.takeIf { System.currentTimeMillis() - it.startedAt < 18 * 3600_000L }); private set
+    /** Back on the running workout tucks it away (the clock keeps running) and shows the tabs; a button brings it back. */
+    var workoutHidden by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
     /** An Undo for one [message] text (the snackbar shows Undo only while that text is up). Set with [say]. */
     var undo: Pair<String, () -> Unit>? = null
@@ -542,6 +544,8 @@ class FormStore private constructor(val app: Application) {
             d.copy(health = d.health.copy(doses = if (taken == null) kept else kept + DoseLog(date, medId, time, taken)))
         }
         MedReminders.schedule(app, this) // a dose ticked off before its time needs no reminder
+        // Its reminder is already up: clear it once every dose at that time is ticked off.
+        if (taken != null && MedReminders.open(this, date, time).isEmpty()) MedReminders.cancel(app, date, time)
     }
 
     fun saveHabit(h: Habit) = update(VaultFile.Health) { d ->
@@ -596,6 +600,7 @@ class FormStore private constructor(val app: Application) {
     private fun putWorkout(w: ActiveWorkout?) {
         val held = w?.let { WorkoutLogic.holdIfPaused(it, System.currentTimeMillis()) }
         workout = held; device.saveWorkout(held); syncOutside()
+        if (held == null) workoutHidden = false
     }
 
     /** Exercises already celebrated this session, so a PR buzzes once, not on every heavier set. */
@@ -618,6 +623,7 @@ class FormStore private constructor(val app: Application) {
     fun startWorkout(routine: Routine) {
         if (workout != null || routine.items.isEmpty()) return
         finished = null // a summary left open (app sent elsewhere by a shortcut) must not pop up over the new workout
+        workoutHidden = false
         val w = WorkoutLogic.start(routine, data.logs)
         // 10-minute warm-up countdown, as in the web app
         putWorkout(w.copy(rest = Rest(System.currentTimeMillis() + 600_000, 600, "sets", routine.items.first().exerciseId, warmup = true)))

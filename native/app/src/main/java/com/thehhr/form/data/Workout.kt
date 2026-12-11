@@ -338,16 +338,17 @@ object WorkoutLogic {
 
     /**
      * The day's training grouped by session, for the Home activity card. The name is the routine the session logged;
-     * older logs don't keep it, so for them it's the routine sharing most of the exercises (at least half, ties to the
-     * closest fit), else "Workout". A live session runs from its token (start
+     * older logs don't keep it, so for them it's the routine sharing most of the exercises (at least half; a tie goes to
+     * the routine scheduled that weekday, then to the closest fit), else "Workout". A live session runs from its token (start
      * time) to its last logged set; sets logged by hand count 2 min each.
      */
-    fun daySessions(data: VaultData, date: String, kg: Double): List<DaySession> =
-        data.logs.filter { it.date == date }.groupBy { it.sessionId }.map { (session, logs) ->
+    fun daySessions(data: VaultData, date: String, kg: Double): List<DaySession> {
+        val scheduled = runCatching { data.schedule[java.time.LocalDate.parse(date).dayOfWeek.value % 7] }.getOrNull()
+        return data.logs.filter { it.date == date }.groupBy { it.sessionId }.map { (session, logs) ->
             val ids = logs.map { it.exerciseId }.toSet()
             fun overlap(r: Routine) = r.items.count { it.exerciseId in ids }
-            // Ties go to the routine with the fewest exercises the session didn't do.
-            val guess = data.routines.maxWithOrNull(compareBy<Routine>(::overlap).thenByDescending { r -> r.items.size - overlap(r) })
+            // Ties go to that weekday's scheduled routine, then to the one with the fewest exercises the session didn't do.
+            val guess = data.routines.maxWithOrNull(compareBy<Routine>(::overlap).thenBy { it.id == scheduled }.thenByDescending { r -> r.items.size - overlap(r) })
                 ?.takeIf { overlap(it) * 2 >= ids.size }
             val sets = logs.sumOf { if (it.timed) it.intervals ?: 0 else it.sets ?: 0 }
             val start = session?.toLongOrNull()
@@ -358,4 +359,5 @@ object WorkoutLogic {
             DaySession(logs.firstNotNullOfOrNull { it.routine } ?: guess?.name ?: "Workout", minutes, sets, LIFT_NET_MET * kg * minutes / 60.0,
                 start?.takeIf { span >= 0 }, end?.takeIf { span >= 0 })
         }.sortedBy { it.start ?: Long.MAX_VALUE }
+    }
 }

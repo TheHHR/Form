@@ -81,12 +81,12 @@ class MainActivity : ComponentActivity() {
         fun handleAction(store: FormStore, intent: Intent?) {
             when (intent?.action) {
                 ACTION_START_TODAY -> {
-                    store.pendingDestination = "Home"
+                    store.pendingDestination = "Home"; store.workoutHidden = false
                     store.launch { if (store.whenReady { startToday() } == false) store.message = "Nothing scheduled today. Pick a routine." }
                 }
-                ACTION_OPEN_WORKOUT -> store.pendingDestination = "Home"
+                ACTION_OPEN_WORKOUT -> { store.pendingDestination = "Home"; store.workoutHidden = false } // the workout notification opens the workout
                 ACTION_START_ROUTINE -> {
-                    store.pendingDestination = "Home"
+                    store.pendingDestination = "Home"; store.workoutHidden = false
                     val id = intent.getStringExtra(EXTRA_ROUTINE)
                     store.launch { store.whenReady { data.routines.firstOrNull { it.id == id }?.let(::startWorkout) } }
                 }

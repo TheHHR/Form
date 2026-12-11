@@ -355,7 +355,9 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
         onPauseOrDispose { job.cancel() }
     }
     val during = hc?.during.orEmpty()
-    val (total, burns) = HealthSync.burned(sessions, hc)
+    val (counted, burns) = HealthSync.burned(sessions, hc)
+    // A burn entered by hand on the Health page is the day's whole burn.
+    val total = vm.data.health.manual[date]?.kcalBurned?.toDouble() ?: counted
     // Steps entered by hand on the Health page win over Health Connect's count for that day.
     val steps = vm.data.health.manual[date]?.steps?.toLong() ?: hc?.steps
     // Home's one card: the whole card opens the Health page on this day (the buttons inside keep their own action).
@@ -384,8 +386,8 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
             val today = date == vm.todayKey
             val planned = if (today) vm.todaysRoutine() else null
             when {
-                today && w != null -> DayRow(Icons.Rounded.PlayArrow, w.routineName, if (w.paused) "Paused" else "In progress") {
-                    Button(onClick = { if (w.paused) vm.togglePause() }, shapes = ButtonDefaults.shapes()) { Text("Resume") }
+                today && w != null -> DayRow(Icons.Rounded.PlayArrow, w.routineName, if (w.paused) "Paused" else "In progress · clock running") {
+                    Button(onClick = { if (w.paused) vm.togglePause(); vm.workoutHidden = false }, shapes = ButtonDefaults.shapes()) { Text(if (w.paused) "Resume" else "Open") }
                 }
                 planned != null && sessions.none { it.name == planned.name } -> DayRow(Icons.Rounded.FitnessCenter, planned.name, routineLine(vm, planned)) {
                     Button(onClick = { startRoutine(vm, planned) }, enabled = planned.items.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text("Start") }

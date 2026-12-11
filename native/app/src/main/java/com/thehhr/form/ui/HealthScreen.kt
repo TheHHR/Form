@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialShapes
@@ -92,7 +93,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var checkingIn by remember { mutableStateOf(false) }
-    var editingSteps by remember { mutableStateOf(false) }
+    var entering by remember { mutableStateOf<String?>(null) } // "steps", "burn" or "rhr": the number being entered by hand
     var editingSleep by remember { mutableStateOf(false) }
     var measuring by remember { mutableStateOf(false) }
     var loggingBp by remember { mutableStateOf(false) }
@@ -102,9 +103,23 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     val today = java.time.LocalDate.now()
     var cycleOn by remember { mutableStateOf(vm.device.cycleEnabled) }
     var remind by remember { mutableStateOf(vm.device.medReminders) }
+    // Re-checked on every return (the user may have allowed notifications in system settings meanwhile).
+    var notificationsOk by remember { mutableStateOf(true) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        notificationsOk = com.thehhr.form.MedReminders.allowed(ctx)
+        onPauseOrDispose { }
+    }
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        notificationsOk = ok || com.thehhr.form.MedReminders.allowed(ctx)
+        if (!notificationsOk) openNotificationSettings(ctx) // asked before and refused: only system settings can turn them on
+    }
     var pickingPeriod by remember { mutableStateOf(false) }
-    // The day's steps from Health Connect, re-read on every return to the app (they keep counting), as Home does.
-    var hcSteps by remember(date) { mutableStateOf<Long?>(null) }
+    // The day's Health Connect activity, re-read on every return to the app (steps keep counting), as Home does. Read with
+    // the day's workout windows so the burn is counted the same way as on Home.
+    val kg = com.thehhr.form.data.Fuel.weightKg(vm.data.profile, vm.data.prefs.units)
+    val sessions = remember(vm.data.logs, vm.data.routines, date, kg) { WorkoutLogic.daySessions(vm.data, date, kg) }
+    val windows = sessions.mapNotNull { s -> s.start?.let { it to s.end!! } }
+    var hc by remember(date) { mutableStateOf<com.thehhr.form.HealthSync.Activity?>(null) }
     // Sync can be on without the steps permission (switched on before it covered steps): offer Allow instead of a silent "—".
     var stepsAllowed by remember { mutableStateOf(true) }
     var readTick by remember { mutableStateOf(0) }
@@ -112,16 +127,19 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
         val job = scope.launch {
             if (vm.device.healthEnabled) {
                 stepsAllowed = com.thehhr.form.HealthSync.stepsPermission in com.thehhr.form.HealthSync.granted(ctx)
-                hcSteps = com.thehhr.form.HealthSync.activity(ctx, ld)?.steps
+                hc = com.thehhr.form.HealthSync.activity(ctx, ld, windows)
             }
         }
         onPauseOrDispose { job.cancel() }
     }
     val askSteps = androidx.activity.compose.rememberLauncherForActivityResult(com.thehhr.form.HealthSync.permissionContract()) { readTick++ }
     val entered = health.manual[date]
+    val hcSteps = hc?.steps
     val steps = entered?.steps?.toLong() ?: hcSteps
+    val counted = com.thehhr.form.HealthSync.burned(sessions, hc).first // Health Connect plus Form's workouts, as on Home
+    val burn = entered?.kcalBurned?.toDouble() ?: counted.takeIf { hc != null || sessions.isNotEmpty() }
     val night = HealthLogic.night(health, date)
-    val restingHr = health.recovery[date]?.restingHr
+    val resting = HealthLogic.restingHr(health, date)
     val checkIn = health.checkins[date]
     val doses = HealthLogic.dosesOn(health.medications, health.doses, date)
     val done = health.habitDays[date].orEmpty()
@@ -149,13 +167,13 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 PeriodNav(if (isToday) "Today" else displayDate(date), "day", { date = ld.minusDays(1).toString() },
                     { date = ld.plusDays(1).toString() }, !isToday, onLabel = { date = vm.todayKey })
             }
-            // The day as one segmented group. Steps and sleep say where they came from, and both can be corrected.
+            // The day as one segmented group. Every measured value says where it came from and can be corrected by hand.
             item(key = "day") {
                 val showCycle = cycleOn && isToday && cycle != null
-                val rows = 3 + (if (restingHr != null) 1 else 0) + (if (showCycle) 1 else 0)
+                val rows = 5 + (if (showCycle) 1 else 0)
                 var i = 0
                 Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
-                    GroupedItem(i++, rows, onClick = { editingSteps = true }, leading = { HealthBadge(Icons.AutoMirrored.Rounded.DirectionsWalk) },
+                    GroupedItem(i++, rows, onClick = { entering = "steps" }, leading = { HealthBadge(Icons.AutoMirrored.Rounded.DirectionsWalk) },
                         supporting = { Text(when {
                             entered?.steps != null -> "Entered by you" + (hcSteps?.let { " · Health Connect: ${"%,d".format(it)}" } ?: "")
                             steps != null -> "From Health Connect"
@@ -165,9 +183,17 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                         trailing = {
                             if (vm.device.healthEnabled && !stepsAllowed && steps == null)
                                 FilledTonalButton(onClick = { askSteps.launch(com.thehhr.form.HealthSync.activityRequest(ctx)) }, shapes = ButtonDefaults.shapes()) { Text("Allow") }
-                            else EditIcon("Edit steps") { editingSteps = true }
+                            else EditIcon("Edit steps") { entering = "steps" }
                         },
                     ) { Text(steps?.let { "${"%,d".format(it)} steps" } ?: "Steps", style = MaterialTheme.typography.titleMediumEmphasized) }
+                    GroupedItem(i++, rows, onClick = { entering = "burn" }, leading = { HealthBadge(Icons.Rounded.LocalFireDepartment) },
+                        supporting = { Text(when {
+                            entered?.kcalBurned != null -> "Entered by you · counted ${com.thehhr.form.data.jsRound(counted)} kcal"
+                            burn != null -> if (hc?.activeKcal != null) "Health Connect plus Form's workouts" else "Form's workout estimate"
+                            else -> "Not recorded · tap to enter"
+                        }) },
+                        trailing = { EditIcon("Edit calories burned") { entering = "burn" } },
+                    ) { Text(burn?.let { "${com.thehhr.form.data.jsRound(it)} kcal burned" } ?: "Calories burned", style = MaterialTheme.typography.titleMediumEmphasized) }
                     GroupedItem(i++, rows, onClick = { editingSleep = true }, leading = { HealthBadge(Icons.Rounded.Bedtime) },
                         supporting = { Text(night?.let { n ->
                             listOfNotNull(n.bedtime?.let { b -> n.wake?.let { w -> "$b – $w" } }, if (n.entered) "entered by you" else "from Health Connect")
@@ -175,9 +201,14 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                         } ?: "Not recorded · tap to enter") },
                         trailing = { EditIcon("Edit sleep") { editingSleep = true } },
                     ) { Text(night?.let { "${HealthTrends.duration(it.minutes)} sleep" } ?: "Sleep", style = MaterialTheme.typography.titleMediumEmphasized) }
-                    if (restingHr != null) GroupedItem(i++, rows, leading = { HealthBadge(Icons.Rounded.MonitorHeart) },
-                        supporting = { Text("Resting heart rate · from Health Connect") },
-                    ) { Text("$restingHr bpm", style = MaterialTheme.typography.titleMediumEmphasized) }
+                    GroupedItem(i++, rows, onClick = { entering = "rhr" }, leading = { HealthBadge(Icons.Rounded.MonitorHeart) },
+                        supporting = { Text(when {
+                            resting == null -> "Not recorded · tap to enter"
+                            resting.second -> "Entered by you" + (health.recovery[date]?.restingHr?.let { " · Health Connect: $it bpm" } ?: "")
+                            else -> "From Health Connect"
+                        }) },
+                        trailing = { EditIcon("Edit resting heart rate") { entering = "rhr" } },
+                    ) { Text(resting?.let { "${it.first} bpm resting" } ?: "Resting heart rate", style = MaterialTheme.typography.titleMediumEmphasized) }
                     GroupedItem(i++, rows, onClick = { checkingIn = true }, leading = { HealthBadge(Icons.Rounded.Mood) },
                         supporting = { Text(checkIn?.let { c -> "Energy ${HealthLogic.ENERGY[c.energy - 1].lowercase()}" + if (c.note.isNotEmpty()) " · ${c.note}" else "" }
                             ?: "Mood and energy, in two taps", maxLines = 2) },
@@ -206,15 +237,23 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                         if (log == null) FilledTonalButton(onClick = { vm.logDose(date, d.med.id, d.time, true) }, shapes = ButtonDefaults.shapes()) { Text("Take") }
                         else TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.logDose(date, d.med.id, d.time, null) }) { Text("Undo") }
                     },
-                ) { Text("${d.med.name} · ${d.time}", style = MaterialTheme.typography.titleSmall) }
+                ) { Text("${d.med.name} · ${d.time}", style = MaterialTheme.typography.titleMedium) }
             }
             if (health.medications.isEmpty()) item(key = "med-empty") { EmptyNote("Add a medication or supplement to take it from here, or from its reminder.") }
             else {
                 if (doses.isEmpty()) item(key = "med-none") { EmptyNote("Nothing due this day.") }
                 item(key = "med-remind") {
+                    // Reminders on but notifications blocked would fail silently: say so, with a way to allow them.
+                    val blocked = remind && !notificationsOk
                     GroupedItem(0, 1, modifier = Modifier.padding(top = 12.dp), onClick = { remind = !remind; vm.device.medReminders = remind; com.thehhr.form.MedReminders.schedule(ctx, vm) },
-                        supporting = { Text("A notification when a dose is due, with Taken") },
-                        trailing = { androidx.compose.material3.Switch(remind, onCheckedChange = null) }) { Text("Reminders") }
+                        supporting = { Text(if (blocked) "Notifications are off for Form, so reminders can't show" else "A notification when a dose is due, with Taken",
+                            color = if (blocked) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified) },
+                        trailing = {
+                            if (blocked) FilledTonalButton(onClick = {
+                                if (android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) else openNotificationSettings(ctx)
+                            }, shapes = ButtonDefaults.shapes()) { Text("Allow") }
+                            else androidx.compose.material3.Switch(remind, onCheckedChange = null)
+                        }) { Text("Reminders") }
                 }
             }
 
@@ -228,7 +267,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                     leading = { androidx.compose.material3.Checkbox(on, onCheckedChange = null) },
                     supporting = { Text(if (streak > 1) "$streak-day streak · $week of the last 7 days" else "$week of the last 7 days") },
                     trailing = { EditIcon("Edit ${x.name}") { habit = x } },
-                ) { Text(x.name, style = MaterialTheme.typography.titleSmall) }
+                ) { Text(x.name, style = MaterialTheme.typography.titleMedium) }
             }
             if (health.habits.isEmpty()) item(key = "habit-empty") { EmptyNote("Add a habit (stretch, read, no sugar…) to tick it off each day.") }
 
@@ -256,7 +295,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 val first = t.points.first(); val last = t.points.last()
                 GroupedItem(i, measures.size, supporting = { Text("${num(last.second)} ${t.unit} · ${displayDate(last.first)}") },
                     trailing = if (t.points.size >= 2) ({ ChangeChip(last.second - first.second, t.unit, lowerIsBetter) }) else null,
-                ) { Text(t.label, style = MaterialTheme.typography.titleSmall) }
+                ) { Text(t.label, style = MaterialTheme.typography.titleMedium) }
             }
             if (weight.points.size < 2 && measures.isEmpty()) item(key = "body-empty") { EmptyNote("Log your weight and measurements to see them change.") }
 
@@ -266,7 +305,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 GroupedItem(i, readings.size,
                     supporting = { Text(displayDate(day) + (bp.pulse?.let { " · pulse $it" } ?: "") + if (cat.level == 3) " · seek care if it stays this high" else "") },
                     trailing = { LevelChip(cat.label, cat.level) },
-                ) { Text("${bp.systolic}/${bp.diastolic} mmHg", style = MaterialTheme.typography.titleSmall) }
+                ) { Text("${bp.systolic}/${bp.diastolic} mmHg", style = MaterialTheme.typography.titleMedium) }
             }
             if (readings.isEmpty()) item(key = "bp-empty") { EmptyNote("No readings yet.") }
             else item(key = "bp-note") {
@@ -281,7 +320,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                     trailing = if (s.resolved) ({ LevelChip("Resolved", 0) }) else ({
                         IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { vm.saveSymptom(s.copy(resolved = true)) }) { Icon(Icons.Rounded.Check, "Mark ${s.area} resolved") }
                     }),
-                ) { Text(s.area, style = MaterialTheme.typography.titleSmall) }
+                ) { Text(s.area, style = MaterialTheme.typography.titleMedium) }
             }
             if (symptoms.isEmpty()) item(key = "sym-empty") { EmptyNote("Nothing logged. Log a pain or niggle to keep track of it.") }
 
@@ -298,14 +337,25 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 itemsIndexed(recent, key = { _, d -> "p-$d" }) { i, d ->
                     GroupedItem(i, recent.size, modifier = Modifier.animateItem().padding(top = if (i == 0) 12.dp else 0.dp),
                         trailing = { IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { vm.deletePeriodStart(d) }) { Icon(Icons.Rounded.Close, "Remove ${displayDate(d)}") } },
-                    ) { Text("Period started ${displayDate(d)}", style = MaterialTheme.typography.titleSmall) }
+                    ) { Text("Period started ${displayDate(d)}", style = MaterialTheme.typography.titleMedium) }
                 }
                 if (recent.isEmpty()) item(key = "cycle-empty") { EmptyNote("Log when your last period started; two or more make the prediction yours.") }
             }
         }
     }
     if (checkingIn) CheckInSheet(vm, date) { checkingIn = false }
-    if (editingSteps) StepsSheet(vm, date, hcSteps) { editingSteps = false }
+    when (entering) {
+        "steps" -> EnterNumberSheet("Steps · ${dayName(vm, date)}", hcSteps?.let { "Health Connect counted ${"%,d".format(it)}." }, "Steps", "steps",
+            entered?.steps, 0..200_000, "Use Health Connect's count", { n -> vm.saveManual(date) { it.copy(steps = n) } },
+            { vm.saveManual(date) { it.copy(steps = null) } }) { entering = null }
+        "burn" -> EnterNumberSheet("Calories burned · ${dayName(vm, date)}",
+            "Form counted ${com.thehhr.form.data.jsRound(counted)} kcal (Health Connect's active calories plus your workouts).", "Burned", "kcal",
+            entered?.kcalBurned, 0..20_000, "Use Form's count", { n -> vm.saveManual(date) { it.copy(kcalBurned = n) } },
+            { vm.saveManual(date) { it.copy(kcalBurned = null) } }) { entering = null }
+        "rhr" -> EnterNumberSheet("Resting heart rate · ${dayName(vm, date)}", health.recovery[date]?.restingHr?.let { "Health Connect recorded $it bpm." },
+            "Resting heart rate", "bpm", entered?.restingHr, 20..250, "Use Health Connect's", { n -> vm.saveManual(date) { it.copy(restingHr = n) } },
+            { vm.saveManual(date) { it.copy(restingHr = null) } }) { entering = null }
+    }
     if (editingSleep) SleepSheet(vm, date) { editingSleep = false }
     if (measuring) BodySheet(vm) { measuring = false }
     if (loggingBp) BloodPressureSheet(vm) { loggingBp = false }
@@ -328,26 +378,26 @@ private fun HealthBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, h
 private fun EditIcon(label: String, onClick: () -> Unit) =
     IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = onClick) { Icon(Icons.Rounded.Edit, label) }
 
-/** Steps for [date] entered by hand; they replace Health Connect's count until cleared. */
+/** One number for a day entered by hand (steps, burn, resting heart rate). It replaces the counted value until cleared. */
 @Composable
-private fun StepsSheet(vm: FormStore, date: String, hcSteps: Long?, onDismiss: () -> Unit) {
-    val cur = vm.data.health.manual[date]?.steps
-    var text by remember { mutableStateOf(cur?.toString().orEmpty()) }
+private fun EnterNumberSheet(title: String, counted: String?, label: String, suffix: String, current: Int?, range: IntRange, clearLabel: String,
+                             onSave: (Int) -> Unit, onClear: () -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(current?.toString().orEmpty()) }
     FormSheet(onDismissRequest = onDismiss) {
         val close = LocalSheetClose.current
         Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Steps · ${dayName(vm, date)}", style = MaterialTheme.typography.titleMediumEmphasized)
-            Text(hcSteps?.let { "Health Connect counted ${"%,d".format(it)}. What you enter replaces it for this day." }
-                ?: "Nothing from Health Connect for this day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(text, { v -> text = v.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("Steps") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            val n = text.toIntOrNull()?.takeIf { it in 0..200_000 }
-            Button(onClick = { if (n != null) close { vm.saveManual(date) { it.copy(steps = n) } } }, enabled = n != null, shapes = ButtonDefaults.shapes(),
+            Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
+            Text(counted?.let { "$it What you enter replaces it for this day." } ?: "Nothing counted for this day.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(text, { v -> text = v.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text(label) },
+                suffix = { Text(suffix) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            val n = text.toIntOrNull()?.takeIf { it in range }
+            Button(onClick = { if (n != null) close { onSave(n) } }, enabled = n != null, shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                 Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }
-            if (cur != null) TextButton(shapes = ButtonDefaults.shapes(), onClick = { close { vm.saveManual(date) { it.copy(steps = null) } } },
-                modifier = Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally)) { Text("Use Health Connect's count") }
+            if (current != null) TextButton(shapes = ButtonDefaults.shapes(), onClick = { close { onClear() } },
+                modifier = Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally)) { Text(clearLabel) }
         }
     }
 }
@@ -403,6 +453,12 @@ private fun TimeTile(label: String, time: String, modifier: Modifier, onClick: (
             Text(time, style = MaterialTheme.typography.headlineSmallEmphasized.copy(fontFeatureSettings = "tnum"))
         }
     }
+}
+
+/** Form's notification settings in system settings. */
+private fun openNotificationSettings(ctx: android.content.Context) = runCatching {
+    ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
 }
 
 /** "today", "yesterday" or the date, for sheet titles. */
@@ -668,7 +724,8 @@ object HealthTrends {
             .takeLast(days))
 
     fun resting(h: HealthLog, days: Int = 30) = WorkoutLogic.Trend("Resting heart rate", "bpm",
-        h.recovery.toSortedMap().mapNotNull { (d, r) -> r.restingHr?.takeIf { it > 0 }?.let { d to it.toDouble() } }.takeLast(days))
+        (h.recovery.keys + h.manual.keys).sorted().mapNotNull { d -> HealthLogic.restingHr(h, d)?.first?.takeIf { it > 0 }?.let { d to it.toDouble() } }
+            .takeLast(days))
 
     fun mood(h: HealthLog, days: Int = 30) = WorkoutLogic.Trend("Mood", "/ 5",
         h.checkins.toSortedMap().map { (d, c) -> d to c.mood.toDouble() }.takeLast(days))

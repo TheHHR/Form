@@ -92,13 +92,13 @@ import com.thehhr.form.data.WorkoutLogic
 import kotlinx.coroutines.delay
 
 /**
- * The running workout, full screen over the tabs (no tab bar, no FABs). Pausing closes it into the resume button on the
- * tabs; finishing ends it and opens the summary.
+ * The running workout, full screen over the tabs (no tab bar, no FABs). Pausing, or back (which doesn't pause), closes
+ * it into the workout button on the tabs; finishing ends it and opens the summary.
  */
 @Composable
 fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout, snackbar: androidx.compose.material3.SnackbarHostState) {
-    // Back doesn't pause: the workout keeps running. Pause is only the on-screen control.
-    androidx.activity.compose.BackHandler { }
+    // Back tucks the workout away to the tabs without pausing it (the clock keeps running); the workout button brings it back.
+    androidx.activity.compose.BackHandler { vm.workoutHidden = true }
     val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         androidx.compose.material3.Scaffold(

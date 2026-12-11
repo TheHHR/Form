@@ -51,6 +51,18 @@ class DaySessionsTest {
         assertEquals(listOf("Push B"), WorkoutLogic.daySessions(d, "2026-12-04", 80.0).map { it.name })
     }
 
+    @Test fun olderSessionTiesGoToThatDaysScheduledRoutine() {
+        // Two routines with the same exercises: only the schedule can tell an older (routine-less) session apart.
+        val day = "2026-12-04"
+        val dow = java.time.LocalDate.parse(day).dayOfWeek.value % 7
+        val routines = listOf(Routine("a", "Upper A", items = listOf(RoutineItem("bench"), RoutineItem("row"))),
+            Routine("b", "Upper B", items = listOf(RoutineItem("bench"), RoutineItem("row"))))
+        val logs = listOf(ProgressLog("x", "bench", day, sets = 3, createdAt = start, sessionId = "$start"),
+            ProgressLog("y", "row", day, sets = 3, createdAt = start, sessionId = "$start"))
+        assertEquals("Upper B", WorkoutLogic.daySessions(VaultData(routines = routines, logs = logs, schedule = mapOf(dow to "b")), day, 80.0).single().name)
+        assertEquals("Upper A", WorkoutLogic.daySessions(VaultData(routines = routines, logs = logs, schedule = mapOf(dow to "a")), day, 80.0).single().name)
+    }
+
     @Test fun restDayHasNone() {
         assertEquals(emptyList<WorkoutLogic.DaySession>(), WorkoutLogic.daySessions(data, "2026-12-01", 80.0))
     }

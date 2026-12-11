@@ -228,7 +228,11 @@ private fun MealLibrary(vm: FormStore) {
                     supporting = { Text("${jsNum(m.p100)}p · ${jsNum(m.c100)}c · ${jsNum(m.f100)}f per 100 g · ${jsNum(m.defaultGrams)} g serving") },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(jsNum(m.cals100), style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+                            // The unit under the number: a bare "165" read as a serving's calories.
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("${jsNum(m.cals100)} kcal", style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+                                Text("per 100 g", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             if (!selecting) LikeButton(m.liked) { vm.saveMeal(m.copy(liked = !m.liked)) }
                         }
                     },

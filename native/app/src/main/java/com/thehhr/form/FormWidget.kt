@@ -173,7 +173,9 @@ class FormGlance : GlanceAppWidget() {
             }
         }
         val sessions = sessionsToday()
-        val burned = if (device.healthEnabled && (activity != null || sessions.isNotEmpty())) HealthSync.burned(sessions, activity).first else null
+        // A burn entered by hand for today (Health page) wins, like steps.
+        val burned = d.health.manual[LocalDate.now().toString()]?.kcalBurned?.toDouble()
+            ?: if (device.healthEnabled && (activity != null || sessions.isNotEmpty())) HealthSync.burned(sessions, activity).first else null
         return WidgetData(
             accent = d.prefs.accent, training = w != null, title = title, subtitle = subtitle,
             canStart = w == null && routine != null && routine.items.isNotEmpty(),

@@ -72,6 +72,10 @@ object HealthLogic {
         return Night(r.sleepMin!!, r.bedtime, r.wake, false)
     }
 
+    /** The day's resting heart rate as shown, and whether it was entered by hand (else Health Connect's). */
+    fun restingHr(h: HealthLog, date: String): Pair<Int, Boolean>? =
+        h.manual[date]?.restingHr?.let { it to true } ?: h.recovery[date]?.restingHr?.let { it to false }
+
     /** Minutes asleep from bedtime to wake ("23:40" to "07:00" is 440): crosses midnight when wake is earlier. */
     fun sleepBetween(bed: String, wake: String): Int = (minutes(wake) - minutes(bed) + 24 * 60) % (24 * 60)
 

@@ -130,9 +130,15 @@ data class BloodPressure(val systolic: Int, val diastolic: Int, val pulse: Int? 
 /** A symptom: body area, severity 1 (mild) to 3 (severe), an optional note; resolved once it's gone. */
 data class Symptom(val id: String, val date: String, val area: String, val severity: Int, val exerciseId: String? = null, val note: String = "", val resolved: Boolean = false)
 
-/** Steps and sleep entered by hand for one date: they replace what Health Connect said (null keeps Health Connect's). */
-data class ManualDay(val steps: Int? = null, val sleepMin: Int? = null, val bedtime: String? = null, val wake: String? = null) {
-    val isEmpty get() = steps == null && sleepMin == null
+/**
+ * Values entered by hand for one date: they replace what Health Connect (and Form's workout estimates, for the burn)
+ * said; a null keeps theirs. [kcalBurned] is the day's whole burn as shown on Home.
+ */
+data class ManualDay(
+    val steps: Int? = null, val sleepMin: Int? = null, val bedtime: String? = null, val wake: String? = null,
+    val restingHr: Int? = null, val kcalBurned: Int? = null,
+) {
+    val isEmpty get() = steps == null && sleepMin == null && restingHr == null && kcalBurned == null
 }
 
 /** A medication or supplement taken daily at [times] ("HH:mm"); [since] is the first day it counts toward adherence. */

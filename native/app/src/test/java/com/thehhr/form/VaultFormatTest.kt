@@ -171,11 +171,13 @@ class VaultFormatTest {
     }
 
     @Test fun enteredStepsAndSleepRoundTrip() {
-        val text = "## Entered\n\n- 2026-12-05 · steps 8200 · sleep 7h 20m · bed 23:40 · wake 07:00\n- 2026-12-06 · steps 4100\n- 2026-12-07 · nothing here\n"
+        val text = "## Entered\n\n- 2026-12-05 · steps 8200 · sleep 7h 20m · bed 23:40 · wake 07:00\n- 2026-12-06 · steps 4100\n- 2026-12-07 · nothing here\n" +
+            "- 2026-12-08 · rhr 52 · burned 640\n"
         val h = format.parseHealth(text)
         assertEquals(com.thehhr.form.data.ManualDay(8200, 440, "23:40", "07:00"), h.manual["2026-12-05"])
         assertEquals(com.thehhr.form.data.ManualDay(steps = 4100), h.manual["2026-12-06"])
         assertEquals(null, h.manual["2026-12-07"])
+        assertEquals(com.thehhr.form.data.ManualDay(restingHr = 52, kcalBurned = 640), h.manual["2026-12-08"])
         assertEquals(h, format.parseHealth(format.writeHealth(h)))
     }
 

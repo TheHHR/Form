@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -231,10 +232,12 @@ val LocalNavInset = androidx.compose.runtime.compositionLocalOf { 0.dp }
 private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackbar: SnackbarHostState) {
     val w = vm.workout
     val floating = vm.floatingNav
-    // A running workout covers the whole screen (tabs, bar and FABs included); pausing closes it into the resume button.
-    val workoutOpen = w != null && !w.paused
+    // A running workout covers the whole screen (tabs, bar and FABs included); pausing it, or back, closes it into the
+    // workout button (back leaves the clock running).
+    val workoutOpen = w != null && !w.paused && !vm.workoutHidden
+    val tucked = w != null && (w.paused || vm.workoutHidden)
     // Something floats over the tab's bottom edge (the pill, resume or AI button): lists, snackbars and the share bar clear it.
-    val floats = floating || (w != null && w.paused) || vm.aiReady
+    val floats = floating || tucked || vm.aiReady
     // The workout screen keeps drawing its last state while it fades out after Finish (the workout is already null then).
     val lastWorkout = remember { arrayOfNulls<com.thehhr.form.data.ActiveWorkout>(1) }
     if (w != null) lastWorkout[0] = w
@@ -303,11 +306,13 @@ private fun Tabs(vm: FormStore, nav: Nav, tab: Tab, onTab: (Tab) -> Unit, snackb
             Box(Modifier.fillMaxSize().padding(bottom = if (floating) navBars else bottom).padding(16.dp), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.fillMaxWidth().height(androidx.compose.material3.FloatingToolbarDefaults.ContainerSize)) {
                 if (floating) FloatingNav(tab, onTab, Modifier.align(Alignment.Center))
-                androidx.compose.animation.AnimatedVisibility(w != null && w.paused, Modifier.align(Alignment.CenterStart), enter = popIn(), exit = popOut()) {
-                    androidx.compose.material3.FloatingActionButton(onClick = vm::togglePause,
+                androidx.compose.animation.AnimatedVisibility(tucked, Modifier.align(Alignment.CenterStart), enter = popIn(), exit = popOut()) {
+                    // Paused: play resumes it. Tucked away while running: the timer icon says the clock is still going.
+                    val paused = w?.paused == true
+                    androidx.compose.material3.FloatingActionButton(onClick = { if (paused) vm.togglePause(); vm.workoutHidden = false },
                         containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.semantics { contentDescription = "Resume ${w?.routineName ?: "workout"}" }) {
-                        Icon(Icons.Rounded.PlayArrow, null)
+                        modifier = Modifier.semantics { contentDescription = (if (paused) "Resume " else "Back to ") + (w?.routineName ?: "workout") }) {
+                        Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Timer, null)
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(vm.aiReady, Modifier.align(Alignment.CenterEnd), enter = popIn(), exit = popOut()) {

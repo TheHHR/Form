@@ -22,7 +22,8 @@ import java.time.ZoneId
  */
 object MedReminders {
     private const val CH = "medications"
-    private const val NOTIFICATION = 30
+    /** Each dose time has its own notification (tag = date, id from the time), so a later one never replaces an earlier one. */
+    private fun id(time: String) = 3000 + HealthLogic.minutes(time)
     const val EXTRA_DATE = "date"
     const val EXTRA_TIME = "time"
 
@@ -58,7 +59,7 @@ object MedReminders {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Medication reminders", NotificationManager.IMPORTANCE_HIGH)
             .apply { description = "When a dose is due" })
-        val taken = PendingIntent.getBroadcast(ctx, 12,
+        val taken = PendingIntent.getBroadcast(ctx, id(time),
             Intent(ctx, MedTakenReceiver::class.java).putExtra(EXTRA_DATE, date).putExtra(EXTRA_TIME, time),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(ctx, CH)
@@ -69,10 +70,14 @@ object MedReminders {
             .setContentIntent(RestNotifier.openApp(ctx))
             .addAction(Notification.Action.Builder(null, "Taken", taken).build())
             .build()
-        runCatching { nm.notify(NOTIFICATION, n) }
+        runCatching { nm.notify(date, id(time), n) }
     }
 
-    fun cancel(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION) }
+    /** Clears the reminder for [date] at [time] (all of its doses are ticked off now). */
+    fun cancel(ctx: Context, date: String, time: String) { ctx.getSystemService(NotificationManager::class.java).cancel(date, id(time)) }
+
+    /** Whether Form may post notifications at all (Android 13+ asks; anyone can turn them off in system settings). */
+    fun allowed(ctx: Context) = ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
     /** The doses at [time] on [date] that are still open. */
     fun open(store: FormStore, date: String, time: String) =
@@ -102,7 +107,7 @@ class MedTakenReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val date = intent.getStringExtra(MedReminders.EXTRA_DATE) ?: return
         val time = intent.getStringExtra(MedReminders.EXTRA_TIME) ?: return
-        MedReminders.cancel(ctx)
+        MedReminders.cancel(ctx, date, time)
         val store = FormStore.get(ctx)
         val pending = goAsync()
         store.launch {

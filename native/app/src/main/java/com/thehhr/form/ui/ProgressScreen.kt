@@ -258,7 +258,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
                     leading = { ExerciseImage(vm.exercise(id), size = 56.dp) },
                     supporting = { Text("$n set${if (n == 1) "" else "s"}" + if (best != null) " · best ${num(best)} $unit" else "") },
                     trailing = if (best != null && before != null) ({ ChangeChip(best - before, unit) }) else null,
-                ) { Text(exTitle(vm.exercise(id)), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                ) { Text(exTitle(vm.exercise(id)), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
             }
             if (exercises.size > 5) item(key = "exercises-more") {
                 TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { allExercises = !allExercises }, modifier = Modifier.fillMaxWidth().animateItem()) {

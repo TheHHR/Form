@@ -624,7 +624,8 @@ class VaultFormat(private val catalog: Catalog) {
                         val sleep = Regex("\\bsleep\\s+(\\d+)h\\s+(\\d+)m").find(text1)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
                         val bed = Regex("\\bbed\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)
                         val wake = Regex("\\bwake\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)
-                        val m = com.thehhr.form.data.ManualDay(fields["steps"]?.toIntOrNull()?.takeIf { it in 0..200_000 }, sleep?.takeIf { it in 1..24 * 60 }, bed, wake)
+                        val m = com.thehhr.form.data.ManualDay(fields["steps"]?.toIntOrNull()?.takeIf { it in 0..200_000 }, sleep?.takeIf { it in 1..24 * 60 }, bed, wake,
+                            fields["rhr"]?.toIntOrNull()?.takeIf { it in 20..250 }, fields["burned"]?.toIntOrNull()?.takeIf { it in 0..20_000 })
                         if (!m.isEmpty) manual[date] = m
                     }
                     "blood pressure" -> {
@@ -785,6 +786,8 @@ class VaultFormat(private val catalog: Catalog) {
                 m.steps?.let { parts += "steps $it" }
                 m.sleepMin?.let { parts += "sleep ${it / 60}h ${it % 60}m" }
                 if (m.sleepMin != null) { m.bedtime?.let { parts += "bed $it" }; m.wake?.let { parts += "wake $it" } }
+                m.restingHr?.let { parts += "rhr $it" }
+                m.kcalBurned?.let { parts += "burned $it" }
                 lines.add("- " + parts.joinToString(" · "))
             }
             lines.add("")
