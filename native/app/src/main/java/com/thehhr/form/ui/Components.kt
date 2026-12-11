@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +80,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import com.thehhr.form.data.Exercise
 import com.thehhr.form.data.jsNum
 import com.thehhr.form.data.jsNumber
@@ -105,14 +106,17 @@ fun ExerciseImage(exercise: Exercise?, modifier: Modifier = Modifier, animated: 
     }
     // The exercise stills are drawn on white. The video stays invisible until its first frame is drawn, then covers the
     // still in one step (a fade, or dropping the still, flashed the white card between the two).
-    Box(base.background(androidx.compose.ui.graphics.Color.White)) {
-        if (path.isNotEmpty()) SubcomposeAsyncImage(
+    Box(base.background(androidx.compose.ui.graphics.Color.White), contentAlignment = Alignment.Center) {
+        // AsyncImage, not SubcomposeAsyncImage: a subcomposition per image made scrolling the workout and library lists heavy.
+        var failed by remember(path) { mutableStateOf(false) }
+        if (path.isNotEmpty()) AsyncImage(
             model = assetUri(path),
             contentDescription = exercise?.let { "Demonstration of ${it.name}" },
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize(),
-            error = { Box(Modifier, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.FitnessCenter, null) } },
+            onError = { failed = true },
         )
+        if (failed) Icon(Icons.Rounded.FitnessCenter, null)
         if (video != null) androidx.compose.runtime.key(video) { LoopingVideo(video, Modifier.matchParentSize()) }
     }
 }
@@ -492,12 +496,27 @@ fun FormSheet(
     sheetState: androidx.compose.material3.SheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val dismiss by androidx.compose.runtime.rememberUpdatedState(onDismissRequest)
+    val close = remember(sheetState) {
+        var closing = false // the button stays live while the sheet slides away: a second tap must not log twice
+        val run: (() -> Unit) -> Unit = { action ->
+            if (!closing) { closing = true; action(); scope.launch { sheetState.hide() }.invokeOnCompletion { dismiss() } }
+        }
+        run
+    }
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) { androidx.compose.runtime.CompositionLocalProvider(LocalInSheet provides true) { content() } }
+    ) { androidx.compose.runtime.CompositionLocalProvider(LocalInSheet provides true, LocalSheetClose provides close) { content() } }
 }
+
+/**
+ * Inside a [FormSheet]: runs the action once, slides the sheet down, then dismisses it. Buttons use this, since dropping
+ * the sheet from composition cuts it off mid-screen.
+ */
+val LocalSheetClose = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit) -> Unit> { { it() } }
 
 /**
  * Long-press that coexists with the element's own click: watches on the Initial pass without consuming, so the

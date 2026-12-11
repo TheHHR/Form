@@ -101,6 +101,17 @@ class VaultFormatTest {
         assertTrue(format.writeTrainingLogs(listOf(log), com.thehhr.form.data.Units()).contains("weight(kg): 10, 12.5"))
     }
 
+    @Test fun sessionRoutineRoundTrips() {
+        val text = "## Mon, Jan 5, 2026\n- exercise: \"x\"\n\t- exerciseId: #0025\n\t- sets: 3\n\t- reps: 8, 8, 8\n\t- routine: Push | B\n\t- id: 1767600000000-aw-0025\n"
+        val log = format.parseTrainingLogs(text).single()
+        assertEquals("Push | B", log.routine)
+        val out = format.writeTrainingLogs(listOf(log), com.thehhr.form.data.Units())
+        assertTrue(out.contains("routine: Push / B")) // "|" is the line separator elsewhere in the vault
+        assertEquals("Push / B", format.parseTrainingLogs(out).single().routine)
+        // Logs without it (hand-logged, older files) stay without it.
+        assertTrue(!format.writeTrainingLogs(listOf(log.copy(routine = null)), com.thehhr.form.data.Units()).contains("routine:"))
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

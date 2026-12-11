@@ -3,16 +3,13 @@
 package com.thehhr.form.ui
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.layout.fillMaxSize
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -107,7 +103,7 @@ class AiTask {
         }
     }
 
-    fun cancel() { run++; job?.cancel(); busy = false; error = "Cancelled" }
+    fun cancel() { run++; job?.cancel(); busy = false; error = null }
     fun retry(vm: FormStore) { last?.let { start(vm, it) } }
 }
 
@@ -130,95 +126,74 @@ private data class PeriodRange(val from: LocalDate, val to: LocalDate, val prevF
 /** "Oct 27" style date for the coach's Selected range label. */
 private fun shortDate(d: LocalDate): String = d.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.ENGLISH))
 
-/** The AI coach as a bottom sheet that slides up over the tabs. The pane follows the tab it opened from. */
+/** The AI coach as a bottom sheet over the tabs, sized to its content like Log meal. The pane follows the tab it opened from. */
 @Composable
 fun AiSheet(vm: FormStore, tab: Tab, onDismiss: () -> Unit) {
-    // Same sheet as Log meal: it sizes to its content (partway when short) and grows with the keyboard.
-    FormSheet(
-        onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false),
-    ) {
-        Box(Modifier.fillMaxWidth().imePadding()) {
-            AiTab(vm, startPane = when (tab) {
-                Tab.Home -> "meal"
-                Tab.Progress -> "coach"
-                Tab.Plans -> "routine"
-            })
-        }
+    FormSheet(onDismissRequest = onDismiss) {
+        AiTab(vm, startPane = when (tab) {
+            Tab.Home -> "meal"
+            Tab.Progress -> "coach"
+            Tab.Plans -> "routine"
+        })
     }
 }
 
-/** The AI coach as a pushed screen (opened from the AI button on the tabs). */
 @Composable
-fun AiScreen(vm: FormStore, nav: Nav) {
-    val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    androidx.compose.material3.Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { FormTopBar("AI", scroll, onBack = nav::pop) },
-    ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { AiTab(vm, startPane = null) } }
-}
-
-@Composable
-fun AiTab(vm: FormStore, startPane: String?) {
+private fun AiTab(vm: FormStore, startPane: String) {
     var cfg by remember { mutableStateOf(vm.device.aiConfig) }
     var setup by remember { mutableStateOf(false) }
-    // The pane follows the tab the sheet opened from; otherwise the last one picked is remembered on this device.
-    var mode by remember { mutableStateOf(startPane ?: vm.device.aiTab) }
-    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var mode by remember { mutableStateOf(startPane) }
+    // A plain scrolling column, not a lazy list: the sheet follows the content's height as panes and results animate.
+    Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!cfg.configured) {
-            item {
-                Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(64.dp).clip(MaterialShapes.Sunny.toShape()).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.onPrimary)
-                        }
-                        Text("Your AI coach", style = MaterialTheme.typography.headlineSmallEmphasized)
-                        Text("Review your training, build routines from a sentence, and log meals from a description or a photo. " +
-                            "Bring your own key from OpenRouter, OpenAI, Gemini and others.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = { setup = true }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Key, null); Spacer(Modifier.width(8.dp)); Text("Set up AI") }
+            Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(64.dp).clip(MaterialShapes.Sunny.toShape()).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.onPrimary)
                     }
+                    Text("Your AI coach", style = MaterialTheme.typography.headlineSmallEmphasized)
+                    Text("Review your training, build routines from a sentence, and log meals from a description or a photo. " +
+                        "Bring your own key from OpenRouter, OpenAI, Gemini and others.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { setup = true }, shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Key, null); Spacer(Modifier.width(8.dp)); Text("Set up AI") }
                 }
             }
         } else {
-            item {
-                ChoiceGroup(listOf("coach" to "Coach", "routine" to "Routine", "meal" to "Meal"), mode, { mode = it; vm.device.aiTab = it })
-            }
-            item {
-                // Same slide as the Plans sections: the pane comes in from the side of the picked button.
-                val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-                val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-                val order = listOf("coach", "routine", "meal")
-                androidx.compose.animation.AnimatedContent(mode, transitionSpec = {
-                    val dir = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
-                    (androidx.compose.animation.slideInHorizontally(slide) { it / 4 * dir } + androidx.compose.animation.fadeIn(fade)) togetherWith
-                        (androidx.compose.animation.slideOutHorizontally(slide) { -it / 4 * dir } + androidx.compose.animation.fadeOut(fade))
-                }, label = "aiPane") { m ->
-                    when (m) {
-                        "coach" -> CoachPane(vm, cfg)
-                        "routine" -> RoutinePane(vm, cfg)
-                        else -> MealPane(vm, cfg)
-                    }
+            ChoiceGroup(listOf("coach" to "Coach", "routine" to "Routine", "meal" to "Meal"), mode, { mode = it })
+            // Same slide as the Plans sections: the pane comes in from the side of the picked button while the sheet's
+            // height springs to fit (the theme spec, not the default spring, so it moves with the slide).
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+            val size = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+            val order = listOf("coach", "routine", "meal")
+            androidx.compose.animation.AnimatedContent(mode, transitionSpec = {
+                val dir = if (order.indexOf(targetState) > order.indexOf(initialState)) 1 else -1
+                ((androidx.compose.animation.slideInHorizontally(slide) { it / 4 * dir } + androidx.compose.animation.fadeIn(fade)) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally(slide) { -it / 4 * dir } + androidx.compose.animation.fadeOut(fade)))
+                    .using(androidx.compose.animation.SizeTransform { _, _ -> size })
+            }, label = "aiPane") { m ->
+                when (m) {
+                    "coach" -> CoachPane(vm, cfg)
+                    "routine" -> RoutinePane(vm, cfg)
+                    else -> MealPane(vm, cfg)
                 }
             }
-            item {
-                TextButton(onClick = { setup = true }) {
-                    Icon(Icons.Rounded.Key, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                    Text("${AiConfig.PROVIDERS[cfg.provider]?.first} · ${cfg.model}", maxLines = 1)
-                }
+            TextButton(onClick = { setup = true }) {
+                Icon(Icons.Rounded.Key, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text("${AiConfig.PROVIDERS[cfg.provider]?.first} · ${cfg.model}", maxLines = 1)
             }
         }
-        item {
-            Text("Requests go straight from your phone to the provider you pick, using your own key. Form has no server.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text("Requests go straight from your phone to the provider you pick, using your own key. Form has no server.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (setup) AiSetupSheet(cfg, { setup = false }) { cfg = it; vm.saveAiConfig(it); setup = false }
+    if (setup) AiSetupSheet(cfg, { setup = false }) { cfg = it; vm.saveAiConfig(it) }
 }
 
 /**
  * Shows [content] for a non-null [value]: fades and expands in, then fades and shrinks out still drawing the last
- * value. Takes no space while hidden, so it sits in spaced columns without leaving a gap.
+ * value. It carries its own 12 dp gap above, so put it in a column without spacedBy: a spacedBy gap would pop in on
+ * the first frame and out on the last instead of growing with it.
  */
 @Composable
 private fun <T : Any> Reveal(value: T?, content: @Composable (T) -> Unit) {
@@ -229,7 +204,7 @@ private fun <T : Any> Reveal(value: T?, content: @Composable (T) -> Unit) {
     androidx.compose.animation.AnimatedVisibility(value != null,
         enter = androidx.compose.animation.fadeIn(fade) + androidx.compose.animation.expandVertically(size),
         exit = androidx.compose.animation.fadeOut(fade) + androidx.compose.animation.shrinkVertically(size)) {
-        @Suppress("UNCHECKED_CAST") (last[0] as? T)?.let { content(it) }
+        @Suppress("UNCHECKED_CAST") Box(Modifier.padding(top = 12.dp)) { (last[0] as? T)?.let { content(it) } }
     }
 }
 
@@ -270,12 +245,12 @@ private fun CoachPane(vm: FormStore, cfg: AiConfig) {
     val isToday = from == today && to == today
     val isDay = from == to
     val what = when {
-        isWeek -> "This week"
-        isToday -> "Today"
+        isWeek -> "this week"
+        isToday -> "today"
         isDay -> displayDate(from.toString())
         else -> "${shortDate(from)} – ${shortDate(to)}"
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column { // no spacedBy: see Reveal
         Button(onClick = {
             task.start(vm) {
                 val units = vm.data.prefs.units
@@ -302,7 +277,7 @@ private fun CoachPane(vm: FormStore, cfg: AiConfig) {
                     AiClient.complete(cfg, if (scope == 1) AiPrompts.DAY else AiPrompts.WEEK, prompt, 4000, 90_000)
                 }
             }
-        }, enabled = !task.busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("$what, Review my training") }
+        }, enabled = !task.busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Review $what") }
         AiStatus(vm, task)
         Reveal(AiSession.review) { text ->
             Card(shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
@@ -333,7 +308,7 @@ private fun lightMarkdown(text: String, accent: androidx.compose.ui.graphics.Col
 private fun RoutinePane(vm: FormStore, cfg: AiConfig) {
     val task = AiSession.routineTask
     var request by rememberSaveable { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column { // no spacedBy: see Reveal
         OutlinedTextField(request, { request = it.take(300) }, Modifier.fillMaxWidth(), label = { Text("What should it build?") },
             placeholder = { Text("e.g. PPL with dumbbells, 45 minutes") })
         Button(onClick = {
@@ -344,7 +319,7 @@ private fun RoutinePane(vm: FormStore, cfg: AiConfig) {
                 val raw = withContext(Dispatchers.IO) { AiClient.complete(cfg, AiPrompts.ROUTINE, prompt, 6000, 90_000) }
                 AiSession.routines = AiParse.routines(raw, vm.catalog)
             }
-        }, enabled = !task.busy && request.isNotBlank(), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Generate routines") }
+        }, enabled = !task.busy && request.isNotBlank(), shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) { Text("Generate routines") }
         AiStatus(vm, task)
         Reveal(AiSession.routines.takeIf { it.isNotEmpty() }) { routines ->
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -382,7 +357,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
     val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
         if (ok) AiSession.photo = AiVision.loadJpeg(ctx, photoUri)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column { // no spacedBy: see Reveal
         OutlinedTextField(description, { description = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("What did you eat?") },
             placeholder = { Text("e.g. 200 g chicken breast, a cup of rice, salad with olive oil") },
             trailingIcon = {
@@ -411,7 +386,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
                 }
                 AiSession.meal = est; AiSession.mealGrams = est.portion
             }
-        }, enabled = !task.busy && (description.isNotBlank() || AiSession.photo != null), shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Estimate") }
+        }, enabled = !task.busy && (description.isNotBlank() || AiSession.photo != null), shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) { Text("Estimate") }
         AiStatus(vm, task)
         Reveal(AiSession.meal) { est ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -455,7 +430,9 @@ internal fun AiSetupSheet(current: AiConfig, onDismiss: () -> Unit, onSave: (AiC
     var result by remember { mutableStateOf<String?>(null) }
     fun cfg() = AiConfig(provider, keys, models, baseUrl)
     FormSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        val close = LocalSheetClose.current
+        // The custom URL field and the test result grow in with the theme spring instead of popping.
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("AI provider", style = MaterialTheme.typography.titleMediumEmphasized)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -477,9 +454,9 @@ internal fun AiSetupSheet(current: AiConfig, onDismiss: () -> Unit, onSave: (AiC
                         testing = false
                     }
                 }, enabled = cfg().configured && !testing, shapes = ButtonDefaults.shapes()) { Text(if (testing) "Testing…" else "Test") }
-                Button(onClick = { onSave(cfg()) }, enabled = cfg().configured, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Save") }
+                Button(onClick = { close { onSave(cfg()) } }, enabled = cfg().configured, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Save") }
             }
-            if (current.provider.isNotEmpty()) TextButton(onClick = { onSave(AiConfig()) }) { Text("Turn AI off", color = MaterialTheme.colorScheme.error) }
+            if (current.provider.isNotEmpty()) TextButton(onClick = { close { onSave(AiConfig()) } }) { Text("Turn AI off", color = MaterialTheme.colorScheme.error) }
         }
     }
 }

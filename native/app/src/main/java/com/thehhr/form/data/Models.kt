@@ -83,6 +83,8 @@ data class ProgressLog(
     val notes: String = "",
     val createdAt: Long = 0,
     val sessionId: String? = null,
+    /** The routine a workout session ran (written by the active workout); null for hand-logged and older logs. */
+    val routine: String? = null,
 ) {
     val timed: Boolean get() = (intervals ?: 0) > 0 || setDurations != null || setDistances != null
 }

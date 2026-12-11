@@ -3,6 +3,7 @@
 package com.thehhr.form.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -89,6 +90,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var shownDays by rememberSaveable { mutableIntStateOf(14) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) } // "YYYY-MM-DD" or, in Year, "YYYY-MM"
+    var allExercises by rememberSaveable { mutableStateOf(false) }
     val weekStart = vm.data.prefs.weekStart
     val today = LocalDate.now()
     val byDate = remember(logs) { logs.groupBy { it.date } }
@@ -241,6 +243,31 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
                 }
             }
         }
+        // Per exercise: its best in this range, and the change from the last session before it. Tap for the full trend.
+        if (rangeLogs.isNotEmpty()) {
+            val units = vm.data.prefs.units
+            val exercises = rangeLogs.groupBy { it.exerciseId }.entries.sortedByDescending { (_, l) -> l.sumOf(::setCount) }
+            val shown = if (allExercises) exercises else exercises.take(5)
+            item(key = "exercises-title") { SectionTitle("Exercises", Modifier.animateItem()) }
+            itemsIndexed(shown, key = { _, e -> "ex-${e.key}" }) { i, (id, l) ->
+                val t = remember(logs, id, units) { WorkoutLogic.trend(logs, id, units) }
+                val best = t?.points?.filter { it.first in selFrom..selTo }?.maxOfOrNull { it.second }
+                val before = t?.points?.lastOrNull { it.first < selFrom }?.second
+                val unit = t?.unit.orEmpty()
+                val n = l.sumOf(::setCount)
+                GroupedItem(
+                    i, shown.size, modifier = Modifier.animateItem(), onClick = { nav.push(Route.Detail(id)) },
+                    leading = { ExerciseImage(vm.exercise(id), size = 56.dp) },
+                    supporting = { Text("$n set${if (n == 1) "" else "s"}" + if (best != null) " · best ${num(best)} $unit" else "") },
+                    trailing = if (best != null && before != null) ({ ChangeChip(best - before, unit) }) else null,
+                ) { Text(exTitle(vm.exercise(id)), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            }
+            if (exercises.size > 5) item(key = "exercises-more") {
+                TextButton(onClick = { allExercises = !allExercises }, modifier = Modifier.fillMaxWidth().animateItem()) {
+                    Text(if (allExercises) "Show fewer" else "All ${exercises.size} exercises")
+                }
+            }
+        }
         if (dates.isNotEmpty()) item(key = "history-title") { SectionTitle("History", Modifier.animateItem()) }
         dates.take(shownDays).forEach { date ->
             item(key = "d-$date") {
@@ -253,6 +280,72 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
             }
         }
         if (dates.size > shownDays) item { TextButton(onClick = { shownDays += 14 }, modifier = Modifier.fillMaxWidth()) { Text("Show more") } }
+    }
+}
+
+/** One exercise's progress (Exercise detail): latest value, change since the first point, and a line through each training day. */
+@Composable
+fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier) {
+    val pts = t.points.takeLast(60)
+    val first = pts.first(); val last = pts.last()
+    Card(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t.label, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        RollingText(num(last.second), last.second, style = MaterialTheme.typography.headlineSmallEmphasized)
+                        Text(" ${t.unit}", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(bottom = 2.dp))
+                    }
+                }
+                ChangeChip(last.second - first.second, t.unit)
+            }
+            TrendLine(pts.map { it.second }, Modifier.fillMaxWidth().height(120.dp)
+                .semantics { contentDescription = "${t.label}: ${num(first.second)} on ${displayDate(first.first)}, ${num(last.second)} ${t.unit} on ${displayDate(last.first)}" })
+            Row {
+                Text(displayDate(first.first), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(displayDate(last.first), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** "+5 kg" on the tertiary container for a gain; a drop or no change stays neutral. */
+@Composable
+fun ChangeChip(change: Double, unit: String) {
+    val up = num(change) != "0" && change > 0
+    androidx.compose.material3.Surface(shape = CircleShape,
+        color = if (up) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = if (up) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
+        Text(when { num(change) == "0" -> "No change"; change > 0 -> "+${num(change)} $unit"; else -> "−${num(-change)} $unit" },
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLargeEmphasized)
+    }
+}
+
+/** The trend line: draws in from the left once (slow effects spec, no overshoot), with a soft fill and the latest point marked. */
+@Composable
+private fun TrendLine(values: List<Double>, modifier: Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    val reveal = remember(values) { androidx.compose.animation.core.Animatable(0f) }
+    val spec = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    LaunchedEffect(values) { reveal.animateTo(1f, spec) }
+    Canvas(modifier) {
+        val lo = values.min(); val hi = values.max()
+        val r = 4.dp.toPx()
+        val pts = values.mapIndexed { i, v ->
+            val y = if (hi == lo) size.height / 2 else r + (size.height - 2 * r) * (1 - ((v - lo) / (hi - lo)).toFloat())
+            androidx.compose.ui.geometry.Offset(r + (size.width - 2 * r) * i / (values.size - 1).coerceAtLeast(1), y)
+        }
+        val line = androidx.compose.ui.graphics.Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
+        val fill = androidx.compose.ui.graphics.Path().apply {
+            addPath(line); lineTo(pts.last().x, size.height); lineTo(pts.first().x, size.height); close()
+        }
+        clipRect(right = size.width * reveal.value) {
+            drawPath(fill, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.2f), color.copy(alpha = 0f))))
+            drawPath(line, color, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            drawCircle(color, r * 1.5f, pts.last())
+        }
     }
 }
 

@@ -92,11 +92,11 @@ import com.thehhr.form.data.WorkoutLogic
 import kotlinx.coroutines.delay
 
 /**
- * The running workout, full screen over the tabs (no tab bar, no FABs). Back pauses it, since this screen only exists
- * while the clock runs. Pausing closes it into the resume button on the tabs; finishing ends it and opens the summary.
+ * The running workout, full screen over the tabs (no tab bar, no FABs). Pausing closes it into the resume button on the
+ * tabs; finishing ends it and opens the summary.
  */
 @Composable
-fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout) {
+fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout, snackbar: androidx.compose.material3.SnackbarHostState) {
     // Back doesn't pause: the workout keeps running. Pause is only the on-screen control.
     androidx.activity.compose.BackHandler { }
     val scroll = androidx.compose.material3.TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -105,6 +105,8 @@ fun ActiveWorkoutScreen(vm: FormStore, nav: Nav, w: ActiveWorkout) {
             modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.systemBars,
             topBar = { FormTopBar(w.routineName, scroll) },
+            // "All done!", "Resume the workout first"…: shown here, above the workout bar, not after the workout ends.
+            snackbarHost = { SwipeSnackbarHost(snackbar, Modifier.padding(bottom = 80.dp)) },
         ) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { ActiveWorkoutView(vm, nav, w) } }
     }
 }
@@ -160,7 +162,7 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
                 val isTarget = target?.exerciseId == id
                 // The summary is item 0, so this card's list position is index + 1. Derived state: only flips the boolean,
                 // so scrolling doesn't recompose every card.
-                val covered by remember { androidx.compose.runtime.derivedStateOf { timerOpen || underBar(listState, index + 1, thresholdPx) } }
+                val covered by remember(index) { androidx.compose.runtime.derivedStateOf { timerOpen || underBar(listState, index + 1, thresholdPx) } }
                 ExerciseCard(
                     vm, nav, w, entry.item, entry.added,
                     open = if (peek != null) peek == id else isTarget, isTarget = isTarget,
@@ -285,22 +287,27 @@ private fun ExerciseCard(
             }
             if (skipped) TextButton(onClick = { vm.toggleSkip(id) }) { Text("Restore") }
         }
-        AnimatedVisibility(open && !skipped) {
-            Column(Modifier.padding(start = 10.dp, end = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SetHeader(item, units.weight, units.distance)
-                rows.forEachIndexed { i, row -> SetRowView(vm, id, i, row, item, units.weight, units.distance) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { vm.addSet(id) }) { Icon(Icons.Rounded.Add, null); Text("Set") }
-                    TextButton(onClick = { vm.removeSet(id) }, enabled = rows.size > 1 && rows.any { !it.done }) { Icon(Icons.Rounded.Remove, null); Text("Set") }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { nav.push(Route.Library(Pick.Replace(id))) }) { Icon(Icons.Rounded.SwapHoriz, "Replace exercise") }
+        // Sets and the Skip / Details row open and close together (the row used to pop in under the growing sets).
+        AnimatedVisibility(open && !skipped,
+            enter = androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = androidx.compose.animation.shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec())) {
+            Column {
+                Column(Modifier.padding(start = 10.dp, end = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SetHeader(item, units.weight, units.distance)
+                    rows.forEachIndexed { i, row -> SetRowView(vm, id, i, row, item, units.weight, units.distance) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { vm.addSet(id) }) { Icon(Icons.Rounded.Add, null); Text("Set") }
+                        TextButton(onClick = { vm.removeSet(id) }, enabled = rows.size > 1 && rows.any { !it.done }) { Icon(Icons.Rounded.Remove, null); Text("Set") }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { nav.push(Route.Library(Pick.Replace(id))) }) { Icon(Icons.Rounded.SwapHoriz, "Replace exercise") }
+                    }
+                }
+                Row(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)) {
+                    // Once a set is logged the exercise has started; skipping would hide logged work.
+                    TextButton(onClick = { vm.toggleSkip(id) }, enabled = rows.none { it.done }) { Text("Skip") }
+                    TextButton(onClick = { nav.push(Route.Detail(id)) }) { Text("Details") }
                 }
             }
-        }
-        if (open && !skipped) Row(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)) {
-            // Once a set is logged the exercise has started; skipping would hide logged work.
-            TextButton(onClick = { vm.toggleSkip(id) }, enabled = rows.none { it.done }) { Text("Skip") }
-            TextButton(onClick = { nav.push(Route.Detail(id)) }) { Text("Details") }
         }
     }
 }

@@ -217,6 +217,7 @@ class VaultFormat(private val catalog: Catalog) {
         val notes: String? = null,
         val id: String? = null,
         val createdAt: Long? = null,
+        val routine: String? = null,
     )
 
     private fun toList(raw: String?): List<String>? =
@@ -237,6 +238,7 @@ class VaultFormat(private val catalog: Catalog) {
         val setWeights = log.setWeights?.map { min(Limits.WEIGHT, max(0.0, nz(it))) }?.take(Limits.SETS)?.takeIf { it.isNotEmpty() }
         val id = log.id?.takeIf { it.isNotEmpty() } ?: ts.toString()
         val notes = (log.notes ?: "").take(Limits.NOTES)
+        val routine = log.routine?.trim()?.takeIf { it.isNotEmpty() }?.take(Limits.ROUTINE_NAME)
 
         // timed?
         val durations = log.setDurations?.map { round4(jsClamp(nz(it), 0.0, Limits.DURATION)) }?.take(Limits.SETS)?.takeIf { it.isNotEmpty() }
@@ -259,7 +261,7 @@ class VaultFormat(private val catalog: Catalog) {
                 setDistances = distList.takeIf { l -> l.any { it > 0 } },
                 weight = setWeights?.lastOrNull(),
                 setWeights = setWeights,
-                notes = notes, createdAt = ts,
+                notes = notes, createdAt = ts, routine = routine,
             )
         }
         val sets = jsClamp(log.sets, 1.0, Limits.SETS.toDouble()).toInt()
@@ -272,7 +274,7 @@ class VaultFormat(private val catalog: Catalog) {
             reps = jsClamp(log.reps, 1.0, Limits.REPS.toDouble()).roundToIntSafe(),
             weight = if (log.weight.isNullOrEmpty()) null else min(Limits.WEIGHT, max(0.0, nz(jsNumber(log.weight)))),
             setWeights = setWeights, setReps = setReps,
-            notes = notes, createdAt = ts,
+            notes = notes, createdAt = ts, routine = routine,
         )
     }
 
@@ -307,6 +309,7 @@ class VaultFormat(private val catalog: Catalog) {
                 durUnit = if (setDurations != null) b["durationsUnit"] else null,
                 notes = b["notes"],
                 id = b["id"],
+                routine = b["routine"],
             ), logs.size)?.let(logs::add)
         }
 
@@ -433,6 +436,7 @@ class VaultFormat(private val catalog: Catalog) {
                 }
                 val notes = sanitize(log.notes)
                 if (notes.isNotEmpty()) fields.add("notes: $notes")
+                log.routine?.let(sanitize)?.takeIf { it.isNotEmpty() }?.let { fields.add("routine: $it") }
                 fields.add("id: ${log.id}")
                 lines.add(fields.mapIndexed { i, f -> if (i == 0) "- $f" else "\t- $f" }.joinToString("\n"))
                 lines.add("")

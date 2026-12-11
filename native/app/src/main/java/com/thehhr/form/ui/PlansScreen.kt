@@ -116,7 +116,7 @@ private fun RoutineList(vm: FormStore, nav: Nav) {
     androidx.activity.compose.BackHandler(selecting) { selecting = false; picked = emptySet() }
     LaunchedEffect(picked) { if (picked.isEmpty()) selecting = false } // unticking the last row ends selection
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, if (selecting) 96.dp else 24.dp + LocalNavInset.current)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp + LocalNavInset.current + if (selecting) 72.dp else 0.dp)) {
             item { ListHeader("New routine", { creating = true }, { importing = true }) }
             if (routines.isEmpty()) item {
                 OutlinedButton(onClick = vm::loadDefaultRoutines, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) { Text("Load Push / Pull / Legs") }
@@ -136,9 +136,7 @@ private fun RoutineList(vm: FormStore, nav: Nav) {
                 ) { Text(r.name, style = MaterialTheme.typography.titleMedium) }
             }
         }
-        androidx.compose.animation.AnimatedVisibility(selecting, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-            enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
+        ShareBarSlot(selecting) {
             ShareBar(picked.size, routines.size, { picked = if (picked.size == routines.size) emptySet() else routines.map { it.id }.toSet() }) {
                 shareText(ctx, if (picked.size == 1) routines.first { it.id in picked }.name else "Form routines", vm.routinesText(picked))
                 selecting = false; picked = emptySet()
@@ -215,7 +213,7 @@ private fun MealLibrary(vm: FormStore) {
     androidx.activity.compose.BackHandler(selecting) { selecting = false; picked = emptySet() }
     LaunchedEffect(picked) { if (picked.isEmpty()) selecting = false } // unticking the last row ends selection
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, if (selecting) 96.dp else 24.dp + LocalNavInset.current)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp + LocalNavInset.current + if (selecting) 72.dp else 0.dp)) {
             item {
                 ListHeader("New meal", { editing = Meal(id = "custom_${System.currentTimeMillis()}", name = "") }, { importing = true })
             }
@@ -237,9 +235,7 @@ private fun MealLibrary(vm: FormStore) {
                 ) { Text(m.name, style = MaterialTheme.typography.titleMedium) }
             }
         }
-        androidx.compose.animation.AnimatedVisibility(selecting, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-            enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
+        ShareBarSlot(selecting) {
             ShareBar(picked.size, meals.size, { picked = if (picked.size == meals.size) emptySet() else meals.map { it.id }.toSet() }) {
                 shareText(ctx, if (picked.size == 1) meals.first { it.id in picked }.name else "Form meals", vm.mealsText(picked))
                 selecting = false; picked = emptySet()
@@ -261,6 +257,7 @@ private fun MealEditor(vm: FormStore, meal: Meal, onClose: () -> Unit) {
     val exists = vm.data.meals.any { it.id == meal.id }
     val kcal = Fuel.kcal(p, c, f)
     FormSheet(onDismissRequest = onClose) {
+        val close = LocalSheetClose.current
         Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (exists) "Edit meal" else "New meal", style = MaterialTheme.typography.titleMediumEmphasized)
             OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
@@ -273,13 +270,12 @@ private fun MealEditor(vm: FormStore, meal: Meal, onClose: () -> Unit) {
                 Text(" kcal per 100 g", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 3.dp))
             }
             Button(enabled = name.isNotBlank(), onClick = {
-                vm.saveMeal(meal.copy(name = name.trim(), defaultGrams = grams.coerceIn(1.0, 5000.0),
-                    p100 = p.coerceAtMost(999.0), c100 = c.coerceAtMost(999.0), f100 = f.coerceAtMost(999.0), cals100 = kcal))
-                onClose()
+                close { vm.saveMeal(meal.copy(name = name.trim(), defaultGrams = grams.coerceIn(1.0, 5000.0),
+                    p100 = p.coerceAtMost(999.0), c100 = c.coerceAtMost(999.0), f100 = f.coerceAtMost(999.0), cals100 = kcal)) }
             }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                 Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }
-            if (exists) TextButton(onClick = { vm.deleteMeal(meal.id); onClose() }, modifier = Modifier.align(Alignment.CenterHorizontally),
+            if (exists) TextButton(onClick = { close { vm.deleteMeal(meal.id) } }, modifier = Modifier.align(Alignment.CenterHorizontally),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete meal") }
         }
     }
@@ -433,6 +429,16 @@ private fun ListHeader(newLabel: String, onNew: () -> Unit, onImport: () -> Unit
             Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text("Import")
         }
     }
+}
+
+/** Where the share bar rises while selecting: above the floating nav and FABs (never under them), with the theme's springs. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ShareBarSlot(visible: Boolean, content: @Composable () -> Unit) {
+    val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    androidx.compose.animation.AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalNavInset.current.coerceAtLeast(16.dp)),
+        enter = androidx.compose.animation.slideInVertically(slide) { it } + androidx.compose.animation.fadeIn(fade),
+        exit = androidx.compose.animation.slideOutVertically(slide) { it } + androidx.compose.animation.fadeOut(fade)) { content() }
 }
 
 /** Bottom action while selecting: share the picked items as text. */

@@ -235,6 +235,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
     var mp by remember { mutableStateOf(0.0) }; var mc by remember { mutableStateOf(0.0) }; var mf by remember { mutableStateOf(0.0) }
     val addLabel = "Add to $slot"
     FormSheet(onDismissRequest = onClose) {
+        val close = LocalSheetClose.current
         Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -248,7 +249,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                 // A slot that already has food can't be skipped: the hold does nothing and the sheet stays open.
                 if (vm.data.history[date]?.meals.orEmpty().any { it.category == s && !it.isSkipPlaceholder }) return@ChoiceGroup
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                vm.skipMeal(date, s); onClose()
+                close { vm.skipMeal(date, s) }
             })
             // Library, a picked meal, or manual entry: fade between them while the sheet's height springs to fit.
             // The state carries the picked Meal, so the outgoing view keeps drawing it while it fades.
@@ -299,7 +300,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                     }
                     Text("Grams", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
                     StepperField(grams, "grams", 10.0, 1.0..5000.0, { grams = it }, Modifier.fillMaxWidth())
-                    Button(onClick = { vm.logMeal(date, Fuel.entryFor(meal, grams, slot, vm.newMealEntryId())); onClose() },
+                    Button(onClick = { close { vm.logMeal(date, Fuel.entryFor(meal, grams, slot, vm.newMealEntryId())) } },
                         shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                         Text(addLabel, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
                     }
@@ -311,7 +312,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                 val kcal = Fuel.kcal(mp, mc, mf)
                 Text("${jsNum(kcal)} kcal", style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.primary)
                 Button(enabled = name.isNotBlank(), onClick = {
-                    vm.logMeal(date, MealEntry(vm.newMealEntryId(), name.trim(), kcal, mp, mc, mf, slot)); onClose()
+                    close { vm.logMeal(date, MealEntry(vm.newMealEntryId(), name.trim(), kcal, mp, mc, mf, slot)) }
                 }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                     Text(addLabel, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
                 }
@@ -347,8 +348,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
     val steps = hc?.steps
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        // One inner inset for everything in the card: the header stats, the day row action and the session burns all
-        // end on the same edge, so the steps count no longer sits against the card's border.
+        // One 20 dp inset for everything in the card: the steps, the day row's button and the session burns end on one edge.
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
@@ -361,7 +361,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                         Text(" kcal burned", style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
-                if (health) Column(Modifier.padding(end = 4.dp), horizontalAlignment = Alignment.End) {
+                if (health) Column(horizontalAlignment = Alignment.End) {
                     RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
                     Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

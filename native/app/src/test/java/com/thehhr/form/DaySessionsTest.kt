@@ -33,6 +33,24 @@ class DaySessionsTest {
         assertEquals(null, s[1].start)
     }
 
+    @Test fun namesEachSessionByTheRoutineItRan() {
+        // Push and Push B share bench + fly, so guessing from the exercises named both of the day's sessions "Push".
+        val later = start + 3 * 3_600_000
+        val d = VaultData(
+            routines = listOf(Routine("p", "Push", items = listOf(RoutineItem("bench"), RoutineItem("fly"), RoutineItem("dip"))),
+                Routine("q", "Push B", items = listOf(RoutineItem("bench"), RoutineItem("fly")))),
+            logs = listOf(
+                ProgressLog("a", "bench", "2026-12-03", sets = 3, createdAt = start + 600_000, sessionId = "$start", routine = "Push"),
+                ProgressLog("b", "bench", "2026-12-03", sets = 3, createdAt = later + 600_000, sessionId = "$later", routine = "Push B"),
+                // Older logs carry no routine: the bench + fly tie goes to Push B, the routine with nothing left undone.
+                ProgressLog("c", "bench", "2026-12-04", sets = 3, createdAt = start, sessionId = "$start"),
+                ProgressLog("d", "fly", "2026-12-04", sets = 3, createdAt = start, sessionId = "$start"),
+            ),
+        )
+        assertEquals(listOf("Push", "Push B"), WorkoutLogic.daySessions(d, "2026-12-03", 80.0).map { it.name })
+        assertEquals(listOf("Push B"), WorkoutLogic.daySessions(d, "2026-12-04", 80.0).map { it.name })
+    }
+
     @Test fun restDayHasNone() {
         assertEquals(emptyList<WorkoutLogic.DaySession>(), WorkoutLogic.daySessions(data, "2026-12-01", 80.0))
     }

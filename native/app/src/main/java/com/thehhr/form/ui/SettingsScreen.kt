@@ -170,7 +170,7 @@ private fun AiItem(vm: FormStore) {
     GroupedItem(0, 1, onClick = { open = true }, supporting = {
         Text(if (vm.aiReady) "${com.thehhr.form.data.AiConfig.PROVIDERS[c.provider]?.first ?: "Custom"} · ${c.model}" else "Set up a provider to show the AI button")
     }) { Text("AI provider") }
-    if (open) AiSetupSheet(c, onDismiss = { open = false }) { vm.saveAiConfig(it); open = false }
+    if (open) AiSetupSheet(c, onDismiss = { open = false }) { vm.saveAiConfig(it) }
 }
 
 /** Daily target slider: follows the calculated value (Auto) until moved (Custom); "Use calculated" clears the override. */

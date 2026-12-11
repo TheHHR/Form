@@ -181,13 +181,13 @@ object WorkoutLogic {
                 id = id, exerciseId = item.exerciseId, date = s.date, intervals = checked.size,
                 weight = tracked.lastOrNull(), durUnit = if (sec) "sec" else "min",
                 setDurations = durs.takeIf { hasDur }, setDistances = dists.takeIf { hasDist },
-                setWeights = weights.takeIf { tracked.isNotEmpty() }, createdAt = now, sessionId = s.token,
+                setWeights = weights.takeIf { tracked.isNotEmpty() }, createdAt = now, sessionId = s.token, routine = s.routineName,
             )
         }
         val reps = checked.map { it.reps.coerceIn(1, Limits.REPS) }
         return rest + ProgressLog(
             id = id, exerciseId = item.exerciseId, date = s.date, sets = checked.size, reps = reps.first(),
-            weight = tracked.lastOrNull(), setReps = reps, setWeights = weights, createdAt = now, sessionId = s.token,
+            weight = tracked.lastOrNull(), setReps = reps, setWeights = weights, createdAt = now, sessionId = s.token, routine = s.routineName,
         )
     }
 
@@ -234,6 +234,30 @@ object WorkoutLogic {
         logs.filter { it.exerciseId == id && !it.timed }
             .flatMap { l -> l.setWeights?.filter { it > 0 }?.takeIf { it.isNotEmpty() } ?: listOfNotNull(l.weight?.takeIf { it > 0 }) }
             .maxOrNull()
+
+    /** One exercise over time: a value per training day, oldest first, with what it measures and its unit. */
+    data class Trend(val label: String, val unit: String, val points: List<Pair<String, Double>>)
+
+    /**
+     * Per-exercise progress: the heaviest set each day for weighted lifts, the most reps in a set for body-weight ones,
+     * and total distance (else time, in minutes) for timed ones. Null when the exercise has no logs.
+     */
+    fun trend(logs: List<ProgressLog>, id: String, units: Units): Trend? {
+        val mine = logs.filter { it.exerciseId == id }.takeIf { it.isNotEmpty() } ?: return null
+        val days = mine.groupBy { it.date }.toSortedMap()
+        fun weights(l: ProgressLog) = l.setWeights?.filter { it > 0 }?.takeIf { it.isNotEmpty() } ?: listOfNotNull(l.weight?.takeIf { it > 0 })
+        fun series(label: String, unit: String, value: (List<ProgressLog>) -> Double?) =
+            Trend(label, unit, days.mapNotNull { (d, l) -> value(l)?.takeIf { it > 0 }?.let { d to it } })
+        val strength = mine.filter { !it.timed }
+        return when {
+            strength.any { weights(it).isNotEmpty() } -> series("Heaviest set", units.weight) { l -> l.filter { !it.timed }.flatMap(::weights).maxOrNull() }
+            strength.size * 2 >= mine.size -> series("Most reps in a set", "reps") { l ->
+                l.filter { !it.timed }.flatMap { it.setReps ?: listOfNotNull(it.reps) }.maxOrNull()?.toDouble()
+            }
+            mine.any { it.setDistances != null } -> series("Distance", units.distance) { l -> l.sumOf { it.setDistances?.sum() ?: 0.0 } }
+            else -> series("Time", "min") { l -> l.sumOf { it.setDurations?.sum() ?: 0.0 } }
+        }
+    }
 
     fun formatLog(log: ProgressLog, units: Units): String {
         fun range(values: List<Double>, suffix: String): String {
@@ -313,22 +337,25 @@ object WorkoutLogic {
     private const val LIFT_NET_MET = 4.0
 
     /**
-     * The day's training grouped by session, for the Fuel activity card. Logs don't keep the routine, so the name is the
-     * routine sharing most of the exercises (at least half), else "Workout". A live session runs from its token (start
+     * The day's training grouped by session, for the Home activity card. The name is the routine the session logged;
+     * older logs don't keep it, so for them it's the routine sharing most of the exercises (at least half, ties to the
+     * closest fit), else "Workout". A live session runs from its token (start
      * time) to its last logged set; sets logged by hand count 2 min each.
      */
     fun daySessions(data: VaultData, date: String, kg: Double): List<DaySession> =
         data.logs.filter { it.date == date }.groupBy { it.sessionId }.map { (session, logs) ->
             val ids = logs.map { it.exerciseId }.toSet()
             fun overlap(r: Routine) = r.items.count { it.exerciseId in ids }
-            val routine = data.routines.maxByOrNull(::overlap)?.takeIf { overlap(it) * 2 >= ids.size }
+            // Ties go to the routine with the fewest exercises the session didn't do.
+            val guess = data.routines.maxWithOrNull(compareBy<Routine>(::overlap).thenByDescending { r -> r.items.size - overlap(r) })
+                ?.takeIf { overlap(it) * 2 >= ids.size }
             val sets = logs.sumOf { if (it.timed) it.intervals ?: 0 else it.sets ?: 0 }
             val start = session?.toLongOrNull()
             val end = start?.let { logs.maxOf { l -> l.createdAt } }
             val span = if (start != null && end != null) end - start else -1
             // shortcut: pauses count as training time (not stored per session); fine for an estimate.
             val minutes = if (span in 60_000..4 * 3_600_000) (span / 60_000).toInt() else (sets * 2).coerceAtLeast(1)
-            DaySession(routine?.name ?: "Workout", minutes, sets, LIFT_NET_MET * kg * minutes / 60.0,
+            DaySession(logs.firstNotNullOfOrNull { it.routine } ?: guess?.name ?: "Workout", minutes, sets, LIFT_NET_MET * kg * minutes / 60.0,
                 start?.takeIf { span >= 0 }, end?.takeIf { span >= 0 })
         }.sortedBy { it.start ?: Long.MAX_VALUE }
 }

@@ -408,7 +408,7 @@ class FormStore private constructor(val app: Application) {
     fun updateLog(log: ProgressLog): Boolean {
         val w = workout
         if (w != null && (log.sessionId == w.token || log.id.startsWith("${w.token}-aw-"))) { message = "Edit this one in the active workout"; return false }
-        update(VaultFile.TrainingLogs) { d -> d.copy(logs = d.logs.map { if (it.id == log.id) log.copy(createdAt = it.createdAt, sessionId = it.sessionId) else it }) }
+        update(VaultFile.TrainingLogs) { d -> d.copy(logs = d.logs.map { if (it.id == log.id) log.copy(createdAt = it.createdAt, sessionId = it.sessionId, routine = it.routine) else it }) }
         return true
     }
 

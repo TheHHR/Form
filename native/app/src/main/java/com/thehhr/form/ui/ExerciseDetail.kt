@@ -92,6 +92,7 @@ fun ExerciseDetailScreen(vm: FormStore, nav: Nav, id: String) {
     val units = d.prefs.units
     val logs = d.logs.filter { it.exerciseId == id }.sortedWith(compareByDescending<ProgressLog> { it.date }.thenByDescending { it.createdAt })
     val pr = WorkoutLogic.record(d.logs, id)
+    val trend = remember(d.logs, id, units) { WorkoutLogic.trend(d.logs, id, units) }
     var routineMenu by remember { mutableStateOf(false) }
     var logging by remember { mutableStateOf(false) }
     var editingLog by remember { mutableStateOf<ProgressLog?>(null) }
@@ -171,6 +172,8 @@ fun ExerciseDetailScreen(vm: FormStore, nav: Nav, id: String) {
                     }
                 }
             }
+            // Two training days make a line: the progress chart sits under the record.
+            if (trend != null && trend.points.size >= 2) item(key = "trend") { TrendCard(trend, Modifier.padding(top = 12.dp)) }
             if (e != null) {
                 item { SectionTitle("Muscles") }
                 item {
@@ -246,7 +249,7 @@ private fun LogProgressSheet(vm: FormStore, e: Exercise, editing: ProgressLog? =
         else { reps = resize(reps, n, 10); weights = resize(weights, n, lastW) }
     }
 
-    fun save() {
+    fun save(close: (() -> Unit) -> Unit) {
         val now = System.currentTimeMillis()
         val base = ProgressLog(id = now.toString(), exerciseId = e.id, date = date.toString(), notes = notes.trim().take(Limits.NOTES), createdAt = now)
         val log = if (timed) {
@@ -265,12 +268,13 @@ private fun LogProgressSheet(vm: FormStore, e: Exercise, editing: ProgressLog? =
             base.copy(sets = count, reps = reps.first(), setReps = reps,
                 weight = if (weighted) w.last { it > 0 } else null, setWeights = w.takeIf { weighted })
         }
-        if (editing != null) { if (!vm.updateLog(log.copy(id = editing.id))) return } else vm.addLog(log)
-        vm.message = if (editing != null) "Log updated" else "Progress saved"
-        onClose()
+        // An update is idempotent (same id); an add goes through close so a second tap while the sheet slides away is ignored.
+        if (editing != null) { if (!vm.updateLog(log.copy(id = editing.id))) return; close { vm.message = "Log updated" } }
+        else close { vm.addLog(log); vm.message = "Progress saved" }
     }
 
     FormSheet(onDismissRequest = onClose) {
+        val close = LocalSheetClose.current
         Column(
             // Height eases with the theme spring when switching Reps/Timed or adding sets.
             Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
@@ -329,7 +333,7 @@ private fun LogProgressSheet(vm: FormStore, e: Exercise, editing: ProgressLog? =
             }
             OutlinedTextField(notes, { notes = it.take(Limits.NOTES) }, Modifier.fillMaxWidth(), placeholder = { Text("Note (optional)") }, singleLine = true)
             // Dismissing the sheet cancels, so one full-width action is enough.
-            Button(onClick = ::save, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+            Button(onClick = { save(close) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                 Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }
         }
