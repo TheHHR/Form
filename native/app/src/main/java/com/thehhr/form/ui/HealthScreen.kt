@@ -145,13 +145,15 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 hc = com.thehhr.form.HealthSync.activity(ctx, ld, windows)
             }
             if (vm.device.recoveryEnabled) {
-                vitalsAllowed = com.thehhr.form.HealthSync.granted(ctx).any { it in com.thehhr.form.HealthSync.vitalsPermissions }
+                vitalsAllowed = com.thehhr.form.HealthSync.bpPermission in com.thehhr.form.HealthSync.granted(ctx)
             }
         }
         onPauseOrDispose { job.cancel() }
     }
     val askSteps = androidx.activity.compose.rememberLauncherForActivityResult(com.thehhr.form.HealthSync.permissionContract()) { readTick++ }
     val askVitals = androidx.activity.compose.rememberLauncherForActivityResult(com.thehhr.form.HealthSync.permissionContract()) {
+        // Just granted: read the last 30 days again, not only the last two.
+        vm.device.vitalsBackfilled = false
         readTick++; com.thehhr.form.HealthSync.syncRecovery(vm)
     }
     var editingGoals by remember { mutableStateOf(false) }

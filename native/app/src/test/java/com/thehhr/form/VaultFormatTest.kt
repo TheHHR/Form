@@ -209,6 +209,17 @@ class VaultFormatTest {
         assertEquals(h, format.parseHealth(out))
     }
 
+    @Test fun impossibleTimesAreDroppedNotFatal() {
+        // Hand-edited nonsense: the reminder and fasting code parse these times while the vault loads.
+        val text = "## Medication\n\n### Iron\n- id: m1\n- times: 25:00, 08:00\n\n## Fasting\n\n- 2026-12-05 99:99 →\n- 2026-12-06 20:00 → 2026-13-40 10:00\n\n" +
+            "## Entered\n\n- 2026-12-05 · sleep 7h 0m · bed 24:30 · wake 07:00\n"
+        val h = format.parseHealth(text)
+        assertEquals(listOf("08:00"), h.medications.single().times)
+        assertEquals(listOf(com.thehhr.form.data.Fast("2026-12-06 20:00")), h.fasts) // a bad start drops the fast; a bad end leaves it open
+        assertEquals(null, h.manual["2026-12-05"]?.bedtime)
+        assertEquals("07:00", h.manual["2026-12-05"]?.wake)
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

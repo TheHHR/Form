@@ -539,7 +539,8 @@ class VaultFormat(private val catalog: Catalog) {
 
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
     private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle", "entered", "goals", "fasting")
-    private val clock = Regex("^\\d{2}:\\d{2}$")
+    /** "HH:mm" with a real hour and minute (a hand-edited "25:00" would throw where the time is parsed). */
+    private val clock = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
     private val WEEKDAYS = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
     /** Free text inside a "·"-separated health line: one line, no "·" (it would split the fields). */
@@ -605,7 +606,9 @@ class VaultFormat(private val catalog: Catalog) {
             if (section == "fasting") {
                 Regex("^goal\\s+(\\d+)h").find(text1)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 8..72 }?.let { fastGoal = it }
                 Regex("^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})\\s*→\\s*(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})?").find(text1)?.let { m ->
-                    fasts += Fast(m.groupValues[1], m.groupValues[2].takeIf { it.isNotEmpty() })
+                    // Only real dates and times (the timer parses them on screen and when setting its alarm).
+                    fun real(s: String) = runCatching { HealthLogic.timeOf(s) }.isSuccess
+                    if (real(m.groupValues[1])) fasts += Fast(m.groupValues[1], m.groupValues[2].takeIf { it.isNotEmpty() && real(it) })
                 }
                 continue
             }
@@ -644,8 +647,8 @@ class VaultFormat(private val catalog: Catalog) {
                     }
                     "entered" -> {
                         val sleep = Regex("\\bsleep\\s+(\\d+)h\\s+(\\d+)m").find(text1)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
-                        val bed = Regex("\\bbed\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)
-                        val wake = Regex("\\bwake\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)
+                        val bed = Regex("\\bbed\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)?.takeIf { clock.matches(it) }
+                        val wake = Regex("\\bwake\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)?.takeIf { clock.matches(it) }
                         val m = com.thehhr.form.data.ManualDay(fields["steps"]?.toIntOrNull()?.takeIf { it in 0..200_000 }, sleep?.takeIf { it in 1..24 * 60 }, bed, wake,
                             fields["rhr"]?.toIntOrNull()?.takeIf { it in 20..250 }, fields["burned"]?.toIntOrNull()?.takeIf { it in 0..20_000 })
                         if (!m.isEmpty) manual[date] = m
@@ -669,8 +672,8 @@ class VaultFormat(private val catalog: Catalog) {
                     if (!isValidDate(d)) continue
                     val cur = recovery[d] ?: RecoveryDay()
                     val sleep = Regex("^sleep\\s+(\\d+)h\\s+(\\d+)m").find(text1)
-                    val bed = Regex("\\bbed\\s+(\\d{1,2}:\\d{2})").find(text1)?.groupValues?.get(1)
-                    val wake = Regex("\\bwake\\s+(\\d{1,2}:\\d{2})").find(text1)?.groupValues?.get(1)
+                    val bed = Regex("\\bbed\\s+(\\d{1,2}:\\d{2})").find(text1)?.groupValues?.get(1)?.padStart(5, '0')?.takeIf { clock.matches(it) }
+                    val wake = Regex("\\bwake\\s+(\\d{1,2}:\\d{2})").find(text1)?.groupValues?.get(1)?.padStart(5, '0')?.takeIf { clock.matches(it) }
                     val rhr = Regex("^resting hr\\s+(\\d+)\\s*bpm").find(text1)?.groupValues?.get(1)?.toIntOrNull()
                     recovery[d] = cur.copy(
                         sleepMin = sleep?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() } ?: cur.sleepMin,

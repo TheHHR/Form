@@ -61,6 +61,9 @@ object HealthSync {
         HealthPermission.getReadPermission(WeightRecord::class),
     )
 
+    /** Blood pressure alone: weight read is also part of the sync switch, so "any vitals permission" said nothing about it. */
+    val bpPermission = HealthPermission.getReadPermission(BloodPressureRecord::class)
+
     /** Steps alone (Home and the Health page count steps; active calories are a separate grant). */
     val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     /** Read-only, for the Recovery switch: sleep, resting heart rate, and heart rate inside finished workouts. */
@@ -196,8 +199,11 @@ object HealthSync {
             for (s in com.thehhr.form.data.WorkoutLogic.daySessions(store.data, day.toString(), 70.0)) {
                 val start = s.start ?: continue
                 val end = s.end ?: continue
+                if (store.workout?.startedAt == start) continue // still running: a read now would be partial
                 val key = com.thehhr.form.data.HealthLogic.workoutKey(start)
-                if (key in store.data.health.workouts || end - start < 60_000) continue
+                // Re-read for six hours after a session (a watch syncs in parts); after that, a saved reading stays.
+                val settled = System.currentTimeMillis() - end > 6 * 3_600_000L
+                if ((key in store.data.health.workouts && settled) || end - start < 60_000) continue
                 workoutHeart(store.app, start, end, store.data.profile.age)?.let { store.saveWorkoutHeart(key, it) }
             }
         }

@@ -41,6 +41,10 @@ Guidance for AI agents working in this repository.
 
 - `native/app/src/main/java/com/thehhr/form/ui/`: Compose screens (`App.kt` navigation and tabs, `WorkoutScreen.kt`, `FuelScreen.kt` home tab and its one Activity card, `HealthScreen.kt` the Health page the Activity card opens, `PlansScreen.kt`, `ProgressScreen.kt`, `Components.kt`, `Theme.kt`).
 - Health data lives in the vault's `health.md` (`VaultFormat.parseHealth`/`writeHealth`). Sections a build doesn't know are carried through untouched; keep that when adding one. Steps and sleep entered by hand (`## Entered`) win over Health Connect.
+- The Health page has three sections (Today | Trends | Body, a `ChoiceGroup` like Plans). Day-level items go in Today, charts and reports in Trends, records in Body.
+- Every reminder alarm goes through `Alarms` (exact with "Alarms & reminders" access; medication doses use alarm-clock alarms). Re-arm in `FormStore.load`/`onResume` and `BootReceiver`.
+- Progress photos live in the vault's `photos/` folder (`SafVault.photos/addPhoto/deletePhoto`), kept out of galleries (`.nomedia`, or `.formphoto` in Documents/Form). Never put them in app-private storage.
+- Times read from `health.md` must be validated when parsed (a bad "25:00" used to stop the vault loading).
 - `native/app/src/main/java/com/thehhr/form/data/`: models, workout logic, storage, health sync.
 - `native/app/src/test/`: JVM unit tests run by CI (`testBetaDebugUnitTest`).
 

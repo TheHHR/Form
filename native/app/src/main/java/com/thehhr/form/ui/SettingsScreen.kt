@@ -290,13 +290,15 @@ private fun HealthSettings(vm: FormStore) {
     val requestRecovery = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
         val ok = granted.containsAll(HealthSync.recoveryPermissions)
         recovery = ok; vm.device.recoveryEnabled = ok
+        if (HealthSync.bpPermission in granted) vm.device.vitalsBackfilled = false // read the last 30 days once more
         if (ok) HealthSync.syncRecovery(vm)
         vm.message = if (ok) "Recovery connected" else "Recovery permissions not granted"
     }
     SwitchItem(1, 3, "Recovery and vitals", "Sleep, resting and workout heart rate, blood pressure and weight, saved to health.md", recovery) { on ->
         if (!on) { recovery = false; vm.device.recoveryEnabled = false }
         else scope.launch {
-            if (HealthSync.granted(ctx).containsAll(HealthSync.recoveryPermissions)) { recovery = true; vm.device.recoveryEnabled = true; HealthSync.syncRecovery(vm) }
+            // Asks again while blood pressure or weight aren't granted (Recovery may predate them).
+            if (HealthSync.granted(ctx).containsAll(HealthSync.recoveryPermissions + HealthSync.vitalsPermissions)) { recovery = true; vm.device.recoveryEnabled = true; HealthSync.syncRecovery(vm) }
             else requestRecovery.launch(HealthSync.recoveryPermissions + HealthSync.vitalsPermissions) // vitals are optional grants
         }
     }
