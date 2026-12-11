@@ -154,9 +154,6 @@ data class Medication(
 /** One scheduled dose marked taken or skipped. */
 data class DoseLog(val date: String, val medId: String, val time: String, val taken: Boolean)
 
-/** One fast: local start and end ("yyyy-MM-dd HH:mm"); no end while it's running. */
-data class Fast(val start: String, val end: String? = null)
-
 /** A daily habit to tick off. */
 data class Habit(val id: String, val name: String)
 
@@ -180,9 +177,6 @@ data class HealthLog(
     /** Daily goals (null: the defaults, 8,000 steps and 8 h of sleep). */
     val stepGoal: Int? = null,
     val sleepGoalMin: Int? = null,
-    /** Fasts, oldest first (the last may be running), and the fasting goal in hours (null: 16). */
-    val fasts: List<Fast> = emptyList(),
-    val fastGoalH: Int? = null,
     /** "## " sections this build doesn't know (written by a newer Form), kept line for line so a rewrite never drops them. */
     val extra: List<String> = emptyList(),
 )

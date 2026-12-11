@@ -94,7 +94,6 @@
         <receiver android:name=".MedReminderReceiver" android:exported="false" />
         <receiver android:name=".MedTakenReceiver" android:exported="false" />
         <receiver android:name=".MedSnoozeReceiver" android:exported="false" />
-        <receiver android:name=".FastReceiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

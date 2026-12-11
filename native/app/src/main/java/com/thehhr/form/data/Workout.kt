@@ -331,10 +331,17 @@ object WorkoutLogic {
     data class DaySession(val name: String, val minutes: Int, val sets: Int, val kcal: Double, val start: Long?, val end: Long?)
 
     /**
-     * Net MET of lifting: the Compendium puts resistance training at 3.5 (moderate) to 6 (vigorous); 5 minus the 1 MET
-     * of resting burn that the calorie target already holds.
+     * Net MET of a lifting session, rests included: the Compendium's resistance training (multiple exercises, 8–15 reps)
+     * is 3.5, minus the 1 MET of rest the day's total already holds. 4.0 read as vigorous lifting for the whole session
+     * and made the burn too high.
      */
-    private const val LIFT_NET_MET = 4.0
+    private const val LIFT_NET_MET = 2.5
+
+    /**
+     * Minutes a session's burn counts: its span, but at most 3 a set plus 10 of warm-up, so a workout left running
+     * (paused, tucked away, or finished late) isn't burning the whole time. The span itself still shows as its length.
+     */
+    fun burnMinutes(spanMin: Int, sets: Int) = minOf(spanMin, sets * 3 + 10)
 
     /**
      * The day's training grouped by session, for the Home activity card. The name is the routine the session logged;
@@ -356,7 +363,7 @@ object WorkoutLogic {
             val span = if (start != null && end != null) end - start else -1
             // shortcut: pauses count as training time (not stored per session); fine for an estimate.
             val minutes = if (span in 60_000..4 * 3_600_000) (span / 60_000).toInt() else (sets * 2).coerceAtLeast(1)
-            DaySession(logs.firstNotNullOfOrNull { it.routine } ?: guess?.name ?: "Workout", minutes, sets, LIFT_NET_MET * kg * minutes / 60.0,
+            DaySession(logs.firstNotNullOfOrNull { it.routine } ?: guess?.name ?: "Workout", minutes, sets, LIFT_NET_MET * kg * burnMinutes(minutes, sets) / 60.0,
                 start?.takeIf { span >= 0 }, end?.takeIf { span >= 0 })
         }.sortedBy { it.start ?: Long.MAX_VALUE }
     }

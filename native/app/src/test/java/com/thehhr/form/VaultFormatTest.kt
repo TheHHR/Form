@@ -201,23 +201,21 @@ class VaultFormatTest {
         assertEquals(com.thehhr.form.data.HealthLog(), format.parseHealth(format.writeHealth(com.thehhr.form.data.HealthLog()))) // none written when unset
     }
 
-    @Test fun fastsRoundTrip() {
-        val h = com.thehhr.form.data.HealthLog(fasts = listOf(com.thehhr.form.data.Fast("2026-12-05 20:00", "2026-12-06 12:10"),
-            com.thehhr.form.data.Fast("2026-12-06 20:00")), fastGoalH = 18)
-        val out = format.writeHealth(h)
-        assertTrue(out.contains("- goal 18h\n- 2026-12-05 20:00 → 2026-12-06 12:10\n- 2026-12-06 20:00 →"))
-        assertEquals(h, format.parseHealth(out))
-    }
-
     @Test fun impossibleTimesAreDroppedNotFatal() {
         // Hand-edited nonsense: the reminder and fasting code parse these times while the vault loads.
-        val text = "## Medication\n\n### Iron\n- id: m1\n- times: 25:00, 08:00\n\n## Fasting\n\n- 2026-12-05 99:99 →\n- 2026-12-06 20:00 → 2026-13-40 10:00\n\n" +
+        val text = "## Medication\n\n### Iron\n- id: m1\n- times: 25:00, 08:00\n\n" +
             "## Entered\n\n- 2026-12-05 · sleep 7h 0m · bed 24:30 · wake 07:00\n"
         val h = format.parseHealth(text)
         assertEquals(listOf("08:00"), h.medications.single().times)
-        assertEquals(listOf(com.thehhr.form.data.Fast("2026-12-06 20:00")), h.fasts) // a bad start drops the fast; a bad end leaves it open
         assertEquals(null, h.manual["2026-12-05"]?.bedtime)
         assertEquals("07:00", h.manual["2026-12-05"]?.wake)
+    }
+
+    @Test fun removedFastingSectionIsKeptAsItWas() {
+        // 4.1.49–4.1.51 wrote fasts; the timer is gone, but the section stays in the file untouched.
+        val text = "# Health\n\n## Fasting\n\n- goal 16h\n- 2026-12-05 20:00 → 2026-12-06 12:10\n"
+        val out = format.writeHealth(format.parseHealth(text))
+        assertTrue(out.contains("## Fasting\n- goal 16h\n- 2026-12-05 20:00 → 2026-12-06 12:10"))
     }
 
     @Test fun customIdRegexIsAnchored() {

@@ -479,8 +479,12 @@ fun PeriodNav(label: String, what: String, onPrev: () -> Unit, onNext: () -> Uni
         androidx.compose.material3.FilledTonalIconButton(onClick = onPrev, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous $what")
         }
-        Text(label, (if (onLabel != null) Modifier.weight(1f).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onLabel) else Modifier.weight(1f)),
-            style = MaterialTheme.typography.titleMediumEmphasized, textAlign = TextAlign.Center)
+        // The label crossfades with the day (it used to snap while everything below it rolled).
+        val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        androidx.compose.animation.AnimatedContent(label,
+            (if (onLabel != null) Modifier.weight(1f).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onLabel) else Modifier.weight(1f)),
+            transitionSpec = { androidx.compose.animation.fadeIn(fade) togetherWith androidx.compose.animation.fadeOut(fade) }, label = "periodLabel",
+        ) { l -> Text(l, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMediumEmphasized, textAlign = TextAlign.Center) }
         androidx.compose.material3.FilledTonalIconButton(onClick = onNext, enabled = nextEnabled, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next $what")
         }

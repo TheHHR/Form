@@ -256,19 +256,6 @@ object HealthLogic {
     /** "7h 20m". */
     fun durationText(min: Int) = "${min / 60}h ${"%02d".format(min % 60)}m"
 
-    /** The running fast, if any (the last one, with no end). */
-    fun ongoingFast(h: HealthLog): Fast? = h.fasts.lastOrNull()?.takeIf { it.end == null }
-
-    fun fastGoal(h: HealthLog) = h.fastGoalH ?: 16
-
-    private val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-    fun stampOf(t: java.time.LocalDateTime): String = t.format(stamp)
-    fun timeOf(s: String): java.time.LocalDateTime = java.time.LocalDateTime.parse(s, stamp)
-
-    /** Minutes fasted: to its end, or to [now] while it runs. */
-    fun fastMinutes(f: Fast, now: java.time.LocalDateTime): Int =
-        java.time.Duration.between(timeOf(f.start), f.end?.let(::timeOf) ?: now).toMinutes().toInt().coerceAtLeast(0)
-
     /** "08:30" -> 510 (minutes after midnight). */
     fun minutes(hhmm: String): Int = hhmm.substringBefore(':').toInt() * 60 + hhmm.substringAfter(':').toInt()
 

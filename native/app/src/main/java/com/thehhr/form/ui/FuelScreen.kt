@@ -95,7 +95,6 @@ import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Medication
@@ -369,9 +368,17 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
         shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         // One 20 dp inset for everything in the card: the steps, the day row's button and the session burns end on one edge.
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val goal = HealthLogic.stepGoal(vm.data.health)
+            val tracking = health || steps != null
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+                // Steps toward the daily goal as a wavy ring around the walking badge (on the left, where the eye starts).
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    if (tracking) CircularWavyProgressIndicator(progress = eased((steps ?: 0L).toFloat() / goal).let { v -> { v } }, modifier = Modifier.matchParentSize())
+                    Box(Modifier.size(if (tracking) 32.dp else 44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, Modifier.size(if (tracking) 18.dp else 24.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Activity", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
@@ -380,33 +387,41 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                         Text(" kcal burned", style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
-                // Steps against the daily goal: the number, then a ring that fills toward it (a check once it's reached).
-                if (health || steps != null) {
-                    val goal = HealthLogic.stepGoal(vm.data.health)
-                    Column(horizontalAlignment = Alignment.End) {
-                        RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
-                        Text("of ${"%,d".format(goal)} steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Box(contentAlignment = Alignment.Center) {
-                        CircularWavyProgressIndicator(progress = eased((steps ?: 0L).toFloat() / goal).let { v -> { v } }, modifier = Modifier.size(40.dp))
-                        if ((steps ?: 0L) >= goal) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                    }
+                if (tracking) Column(horizontalAlignment = Alignment.End) {
+                    RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text("of ${"%,d".format(goal)} steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             // What's left to do today: a paused workout to resume, today's routine to start (until it's been done), or rest.
             val w = vm.workout
             val today = date == vm.todayKey
             val planned = if (today) vm.todaysRoutine() else null
-            when {
-                today && w != null -> DayRow(Icons.Rounded.PlayArrow, w.routineName, if (w.paused) "Paused" else "In progress · clock running") {
-                    Button(onClick = { if (w.paused) vm.togglePause(); vm.workoutHidden = false }, shapes = ButtonDefaults.shapes()) { Text(if (w.paused) "Resume" else "Open") }
-                }
-                planned != null && sessions.none { it.name == planned.name } -> DayRow(Icons.Rounded.FitnessCenter, planned.name, routineLine(vm, planned)) {
-                    Button(onClick = { startRoutine(vm, planned) }, enabled = planned.items.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text("Start") }
-                }
-                sessions.isEmpty() -> DayRow(Icons.Rounded.SelfImprovement, "Rest day", if (today) "Nothing scheduled" else "No workout logged") {
-                    if (today) FilledTonalButton(onClick = { nav.selectTab(Tab.Plans) }, shapes = ButtonDefaults.shapes()) { Text("Routines") }
+            // Which row shows; starting, pausing or finishing a workout crossfades between them instead of snapping.
+            val state = when {
+                today && w != null -> if (w.paused) "paused" else "running"
+                planned != null && sessions.none { it.name == planned.name } -> "plan:${planned.id}"
+                sessions.isEmpty() -> "rest"
+                else -> "none"
+            }
+            val fx = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val size = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
+            androidx.compose.animation.AnimatedContent(state, transitionSpec = {
+                (androidx.compose.animation.fadeIn(fx) togetherWith androidx.compose.animation.fadeOut(fx)).using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> size })
+            }, label = "dayRow") { st ->
+                when {
+                    st == "paused" || st == "running" -> vm.workout?.let { cur ->
+                        DayRow(Icons.Rounded.PlayArrow, cur.routineName, if (cur.paused) "Paused" else "In progress · clock running") {
+                            Button(onClick = { if (cur.paused) vm.togglePause(); vm.workoutHidden = false }, shapes = ButtonDefaults.shapes()) { Text(if (cur.paused) "Resume" else "Open") }
+                        }
+                    }
+                    st.startsWith("plan:") -> vm.data.routines.firstOrNull { "plan:${it.id}" == st }?.let { r ->
+                        DayRow(Icons.Rounded.FitnessCenter, r.name, routineLine(vm, r)) {
+                            Button(onClick = { startRoutine(vm, r) }, enabled = r.items.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text("Start") }
+                        }
+                    }
+                    st == "rest" -> DayRow(Icons.Rounded.SelfImprovement, "Rest day", if (today) "Nothing scheduled" else "No workout logged") {
+                        if (today) FilledTonalButton(onClick = { nav.selectTab(Tab.Plans) }, shapes = ButtonDefaults.shapes()) { Text("Routines") }
+                    }
                 }
             }
             sessions.forEachIndexed { i, s ->
@@ -426,7 +441,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                     Text("${if (estimate) "~" else ""}${jsRound(burns[i])} kcal", style = MaterialTheme.typography.titleSmallEmphasized)
                 }
             }
-            HealthGlance(vm, date)
+            HealthGlance(vm, nav, date)
         }
     }
 }
@@ -437,48 +452,59 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun HealthGlance(vm: FormStore, date: String) {
+private fun HealthGlance(vm: FormStore, nav: Nav, date: String) {
     val h = vm.data.health
     val night = HealthLogic.night(h, date)
     val doses = HealthLogic.dosesOn(h.medications, h.doses, date)
+    val asNeeded = h.medications.any { it.asNeeded }
     val habitsDone = h.habitDays[date].orEmpty().count { id -> h.habits.any { it.id == id } }
     val mood = h.checkins[date]
     val today = date == vm.todayKey
+    // Each pill acts in place (a small sheet), so taking a dose or ticking a habit doesn't need the Health page.
+    var sheet by remember { mutableStateOf<String?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         // One line that scrolls sideways (never wraps), so the card keeps its height from day to day.
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             var any = false
             if (today) HealthLogic.readiness(h, vm.data.logs, LocalDate.parse(date))?.let { r ->
-                any = true; Glance(Icons.Rounded.Bolt, r.label, "Readiness")
+                any = true; Glance(Icons.Rounded.Bolt, r.label, "Readiness") { nav.push(Route.Health(date)) }
             }
-            night?.let { any = true; Glance(Icons.Rounded.Bedtime, HealthTrends.duration(it.minutes), "Slept", progress = it.minutes.toFloat() / HealthLogic.sleepGoal(h)) }
-            if (doses.isNotEmpty()) {
+            if (night != null) { any = true; Glance(Icons.Rounded.Bedtime, HealthTrends.duration(night.minutes), "Slept", progress = night.minutes.toFloat() / HealthLogic.sleepGoal(h)) { sheet = "sleep" } }
+            else if (today) { any = true; Glance(Icons.Rounded.Bedtime, "Log sleep", null) { sheet = "sleep" } }
+            if (doses.isNotEmpty() || asNeeded) {
                 any = true
                 val open = doses.count { it.log == null }
-                Glance(Icons.Rounded.Medication, if (open == 0) "All taken" else "$open due", "Medication")
+                Glance(Icons.Rounded.Medication, when { doses.isEmpty() -> "Medication"; open == 0 -> "All taken"; else -> "$open due" }, "Medication") { sheet = "meds" }
             }
-            if (h.habits.isNotEmpty()) { any = true; Glance(Icons.Rounded.CheckCircle, "$habitsDone/${h.habits.size}", "Habits done") }
-            HealthLogic.ongoingFast(h)?.let { f -> any = true; Glance(Icons.Rounded.HourglassTop, HealthTrends.duration(HealthLogic.fastMinutes(f, java.time.LocalDateTime.now())) + " fast", "Fasting") }
-            if (mood != null) { any = true; Glance(Icons.Rounded.Mood, HealthLogic.MOODS[mood.mood - 1], "Mood") }
-            else if (today) { any = true; Glance(Icons.Rounded.Mood, "Check in", null) }
-            if (!any) Glance(Icons.Rounded.Favorite, "Health", null)
+            if (h.habits.isNotEmpty()) { any = true; Glance(Icons.Rounded.CheckCircle, "$habitsDone/${h.habits.size}", "Habits done") { sheet = "habits" } }
+            if (mood != null) { any = true; Glance(Icons.Rounded.Mood, HealthLogic.MOODS[mood.mood - 1], "Mood") { sheet = "mood" } }
+            else if (today) { any = true; Glance(Icons.Rounded.Mood, "Check in", null) { sheet = "mood" } }
+            if (!any) Glance(Icons.Rounded.Favorite, "Health", null) { nav.push(Route.Health(date)) }
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    when (sheet) {
+        "sleep" -> SleepSheet(vm, date) { sheet = null }
+        "meds" -> DosesSheet(vm, date) { sheet = null }
+        "habits" -> HabitsSheet(vm, date) { sheet = null }
+        "mood" -> CheckInSheet(vm, date) { sheet = null }
+    }
 }
 
-/** A small tonal stat pill: icon and short text ([label] is what a screen reader says before it). */
+/** A small tonal stat pill: icon (or a goal ring) and short text that rolls when it changes; tapping runs [onClick]. */
 @Composable
-private fun Glance(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String?, progress: Float? = null) {
-    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
+private fun Glance(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String?, progress: Float? = null, onClick: () -> Unit) {
+    androidx.compose.material3.Surface(onClick = onClick, shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = Modifier.semantics(mergeDescendants = true) { if (label != null) contentDescription = "$label $text" }) {
         Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // With a goal, a tiny ring stands in for the icon and fills toward it.
-            if (progress != null) androidx.compose.material3.CircularProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.size(16.dp),
-                strokeWidth = 2.5.dp, trackColor = MaterialTheme.colorScheme.outlineVariant)
-            else Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            if (progress != null) {
+                val p = eased(progress)
+                androidx.compose.material3.CircularProgressIndicator(progress = { p }, modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.5.dp, trackColor = MaterialTheme.colorScheme.outlineVariant)
+            } else Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge)
+            RollingText(text, 0.0, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

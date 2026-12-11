@@ -27,7 +27,10 @@ class DaySessionsTest {
         assertEquals(listOf("Push", "Workout"), s.map { it.name })
         assertEquals(50, s[0].minutes)
         assertEquals(5, s[0].sets)
-        assertEquals(4.0 * 80 * 50 / 60, s[0].kcal, 0.001) // net MET 4
+        // Net MET 2.5 over the burn minutes: 50 min shown, but 5 sets count at most 5 × 3 + 10 = 25.
+        assertEquals(2.5 * 80 * 25 / 60, s[0].kcal, 0.001)
+        assertEquals(25, WorkoutLogic.burnMinutes(50, 5))
+        assertEquals(40, WorkoutLogic.burnMinutes(40, 20)) // a real 40-minute session of 20 sets counts whole
         assertEquals(start, s[0].start)
         assertEquals(8, s[1].minutes) // 4 hand-logged sets × 2 min
         assertEquals(null, s[1].start)
