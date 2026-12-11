@@ -485,6 +485,29 @@ fun PeriodNav(label: String, what: String, onPrev: () -> Unit, onNext: () -> Uni
     }
 }
 
+/** M3 time picker dialog: clock dial, or type the time (toggle at the bottom left). [onSet] gets minutes after midnight. */
+@Composable
+fun TimeDialog(initialMinutes: Int, onDismiss: () -> Unit, onSet: (Int) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val state = androidx.compose.material3.rememberTimePickerState(initialMinutes / 60, initialMinutes % 60, android.text.format.DateFormat.is24HourFormat(ctx))
+    var mode by remember { mutableStateOf(androidx.compose.material3.TimePickerDisplayMode.Picker) }
+    androidx.compose.material3.TimePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = { onSet(state.hour * 60 + state.minute) }) { Text("Set") } },
+        title = { androidx.compose.material3.TimePickerDialogDefaults.Title(displayMode = mode) },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        modeToggleButton = {
+            androidx.compose.material3.TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = {
+                mode = if (mode == androidx.compose.material3.TimePickerDisplayMode.Picker) androidx.compose.material3.TimePickerDisplayMode.Input
+                else androidx.compose.material3.TimePickerDisplayMode.Picker
+            }, displayMode = mode)
+        },
+    ) {
+        if (mode == androidx.compose.material3.TimePickerDisplayMode.Picker) androidx.compose.material3.TimePicker(state)
+        else androidx.compose.material3.TimeInput(state)
+    }
+}
+
 /** True inside a [FormSheet]: grouped rows switch to the sheet-friendly default colours (as the Activity level sheet). */
 val LocalInSheet = androidx.compose.runtime.staticCompositionLocalOf { false }
 

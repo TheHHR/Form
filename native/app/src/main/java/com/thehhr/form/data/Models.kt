@@ -130,6 +130,15 @@ data class BloodPressure(val systolic: Int, val diastolic: Int, val pulse: Int? 
 /** A symptom: body area, severity 1 (mild) to 3 (severe), an optional note; resolved once it's gone. */
 data class Symptom(val id: String, val date: String, val area: String, val severity: Int, val exerciseId: String? = null, val note: String = "", val resolved: Boolean = false)
 
+/** A medication or supplement taken daily at [times] ("HH:mm"); [since] is the first day it counts toward adherence. */
+data class Medication(val id: String, val name: String, val dose: String = "", val times: List<String> = emptyList(), val since: String? = null)
+
+/** One scheduled dose marked taken or skipped. */
+data class DoseLog(val date: String, val medId: String, val time: String, val taken: Boolean)
+
+/** A daily habit to tick off. */
+data class Habit(val id: String, val name: String)
+
 /** health.md: recovery keyed by date (yyyy-MM-dd), workouts keyed by start (yyyy-MM-dd HH:mm), the rest by date or id. */
 data class HealthLog(
     val recovery: Map<String, RecoveryDay> = emptyMap(),
@@ -138,6 +147,11 @@ data class HealthLog(
     val checkins: Map<String, CheckIn> = emptyMap(),
     val bloodPressure: Map<String, BloodPressure> = emptyMap(),
     val symptoms: List<Symptom> = emptyList(),
+    val medications: List<Medication> = emptyList(),
+    val doses: List<DoseLog> = emptyList(),
+    val habits: List<Habit> = emptyList(),
+    /** Habit ids done on each date. */
+    val habitDays: Map<String, Set<String>> = emptyMap(),
     /** "## " sections this build doesn't know (written by a newer Form), kept line for line so a rewrite never drops them. */
     val extra: List<String> = emptyList(),
 )

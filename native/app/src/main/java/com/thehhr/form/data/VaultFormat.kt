@@ -538,7 +538,8 @@ class VaultFormat(private val catalog: Catalog) {
     // ---------------------------------------------------------------- health (health.md)
 
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
-    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms")
+    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log")
+    private val clock = Regex("^\\d{2}:\\d{2}$")
 
     /** Free text inside a "·"-separated health line: one line, no "·" (it would split the fields). */
     private fun healthText(s: String, max: Int) = sanitizeVaultName(s).replace("·", "-").take(max).trim()
@@ -550,6 +551,10 @@ class VaultFormat(private val catalog: Catalog) {
         val checkins = LinkedHashMap<String, CheckIn>()
         val bp = LinkedHashMap<String, BloodPressure>()
         val symptoms = mutableListOf<Symptom>()
+        val meds = mutableListOf<Medication>()
+        val doses = mutableListOf<DoseLog>()
+        val habits = mutableListOf<Habit>()
+        val habitDays = LinkedHashMap<String, Set<String>>()
         val extra = mutableListOf<String>()
         var section = ""
         var day: String? = null
@@ -562,11 +567,36 @@ class VaultFormat(private val catalog: Catalog) {
                 val t = h.groupValues[2].trim()
                 when (h.groupValues[1].length) {
                     2 -> day = null
-                    3 -> day = t
+                    3 -> {
+                        day = t
+                        // Medications and habits are "### Name" blocks with "- key: value" lines under them.
+                        if (section == "medication") meds += Medication("", healthText(t, 40))
+                        if (section == "habits") habits += Habit("", healthText(t, 40))
+                    }
                 }
                 continue
             }
             val text1 = stripImportDash(line)
+            if (section == "medication" || section == "habits") {
+                val kv = Regex("^(id|dose|times|since):\\s*(.*)$").find(text1) ?: continue
+                val (key, value) = kv.destructured
+                if (section == "habits") { if (key == "id" && habits.isNotEmpty()) habits[habits.lastIndex] = habits.last().copy(id = cleanId(value)); continue }
+                val cur = meds.lastOrNull() ?: continue
+                meds[meds.lastIndex] = when (key) {
+                    "id" -> cur.copy(id = cleanId(value))
+                    "dose" -> cur.copy(dose = healthText(value, 40))
+                    "times" -> cur.copy(times = value.split(",").map { it.trim() }.filter { clock.matches(it) }.distinct().sorted())
+                    else -> cur.copy(since = value.trim().takeIf { isValidDate(it) })
+                }
+                continue
+            }
+            if (section == "doses" || section == "habit log") {
+                val p = text1.split("·").map { it.trim() }
+                if (!isValidDate(p.first())) continue
+                if (section == "habit log") habitDays[p.first()] = p.drop(1).map(::cleanId).filter { it.isNotEmpty() }.toSet()
+                else if (p.size >= 4 && clock.matches(p[1])) doses += DoseLog(p[0], cleanId(p[2]), p[1], p[3] == "taken")
+                continue
+            }
             // One line per entry: "2026-12-05 · weight 74.2 · waist 82", "2026-12-05 · mood 4 · energy 3 · note …",
             // "2026-12-05 · 120/80 mmHg · pulse 62", "2026-12-05 · id s1 · Knee · severity 2 · resolved · note …".
             if (section == "body" || section == "check-ins" || section == "blood pressure" || section == "symptoms") {
@@ -621,7 +651,11 @@ class VaultFormat(private val catalog: Catalog) {
                 }
             }
         }
-        return HealthLog(recovery, workouts, body, checkins, bp, symptoms, extra)
+        // A block without an id line can't be ticked off reliably: it gets one from its name.
+        fun fill(id: String, name: String) = id.ifEmpty { cleanId(name.lowercase().replace(' ', '-')).ifEmpty { "x" } }
+        return HealthLog(recovery, workouts, body, checkins, bp, symptoms,
+            meds.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, doses,
+            habits.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, habitDays.filterValues { it.isNotEmpty() }, extra)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -694,6 +728,38 @@ class VaultFormat(private val catalog: Catalog) {
                 if (note.isNotEmpty()) parts += "note $note" // last: everything after " · note " is the note
                 lines.add("- " + parts.joinToString(" · "))
             }
+            lines.add("")
+        }
+        if (h.medications.isNotEmpty()) {
+            lines.add("## Medication"); lines.add("")
+            for (m in h.medications) {
+                lines.add("### ${healthText(m.name, 40).ifEmpty { "Medication" }}")
+                lines.add("- id: ${m.id}")
+                if (m.dose.isNotBlank()) lines.add("- dose: ${healthText(m.dose, 40)}")
+                lines.add("- times: ${m.times.joinToString(", ")}")
+                m.since?.let { lines.add("- since: $it") }
+                lines.add("")
+            }
+        }
+        if (h.doses.isNotEmpty()) {
+            lines.add("## Doses"); lines.add("")
+            for (d in h.doses.sortedWith(compareBy({ it.date }, { it.time }, { it.medId }))) {
+                lines.add("- ${d.date} · ${d.time} · ${d.medId} · ${if (d.taken) "taken" else "skipped"}")
+            }
+            lines.add("")
+        }
+        if (h.habits.isNotEmpty()) {
+            lines.add("## Habits"); lines.add("")
+            for (x in h.habits) {
+                lines.add("### ${healthText(x.name, 40).ifEmpty { "Habit" }}")
+                lines.add("- id: ${x.id}")
+                lines.add("")
+            }
+        }
+        val ticked = h.habitDays.filterValues { it.isNotEmpty() }
+        if (ticked.isNotEmpty()) {
+            lines.add("## Habit log"); lines.add("")
+            for (date in ticked.keys.sorted()) lines.add("- $date · " + ticked.getValue(date).sorted().joinToString(" · "))
             lines.add("")
         }
         // Sections from a newer Form go back as they came, with a blank line before each heading.

@@ -148,6 +148,22 @@ class VaultFormatTest {
         assertEquals("worse - mornings", format.parseHealth(format.writeHealth(odd)).symptoms.single().note)
     }
 
+    @Test fun medicationsAndHabitsRoundTrip() {
+        // The medication block as 4.1.30 wrote it (no "since"), doses, and habits with their log.
+        val text = "# Health\n\n## Medication\n\n### Vitamin D\n- id: med-1\n- dose: 1000 IU\n- times: 20:00, 08:00\n\n" +
+            "## Doses\n\n- 2026-12-05 · 08:00 · med-1 · taken\n- 2026-12-05 · 20:00 · med-1 · skipped\n\n" +
+            "## Habits\n\n### Stretch\n- id: h1\n\n### Read\n\n## Habit log\n\n- 2026-12-05 · h1 · read\n"
+        val h = format.parseHealth(text)
+        assertEquals(listOf(com.thehhr.form.data.Medication("med-1", "Vitamin D", "1000 IU", listOf("08:00", "20:00"))), h.medications)
+        assertEquals(listOf(true, false), h.doses.map { it.taken })
+        assertEquals(listOf("h1" to "Stretch", "read" to "Read"), h.habits.map { it.id to it.name }) // no id line: one from the name
+        assertEquals(setOf("h1", "read"), h.habitDays["2026-12-05"])
+        val withSince = h.copy(medications = h.medications.map { it.copy(since = "2026-12-01") })
+        val out = format.writeHealth(withSince)
+        assertEquals(withSince, format.parseHealth(out))
+        assertEquals(out, format.writeHealth(format.parseHealth(out)))
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

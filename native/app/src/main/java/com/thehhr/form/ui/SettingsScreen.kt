@@ -229,25 +229,7 @@ private fun ReminderSettings(vm: FormStore) {
         Text("Reminder time")
     }
     CalendarSwitch(vm)
-    if (picking) {
-        val state = rememberTimePickerState(minutes / 60, minutes % 60, android.text.format.DateFormat.is24HourFormat(ctx))
-        // M3 time picker dialog: clock dial, or type the time (toggle at the bottom left).
-        var mode by remember { mutableStateOf(androidx.compose.material3.TimePickerDisplayMode.Picker) }
-        androidx.compose.material3.TimePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = { TextButton(onClick = {
-                minutes = state.hour * 60 + state.minute; vm.device.reminderMinutes = minutes; apply(); picking = false
-            }) { Text("Set") } },
-            title = { androidx.compose.material3.TimePickerDialogDefaults.Title(displayMode = mode) },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
-            modeToggleButton = {
-                androidx.compose.material3.TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = {
-                    mode = if (mode == androidx.compose.material3.TimePickerDisplayMode.Picker) androidx.compose.material3.TimePickerDisplayMode.Input
-                    else androidx.compose.material3.TimePickerDisplayMode.Picker
-                }, displayMode = mode)
-            },
-        ) { if (mode == androidx.compose.material3.TimePickerDisplayMode.Picker) TimePicker(state) else androidx.compose.material3.TimeInput(state) }
-    }
+    if (picking) TimeDialog(minutes, { picking = false }) { minutes = it; vm.device.reminderMinutes = it; apply(); picking = false }
 }
 
 /** The weekly schedule as an on-device "Form" calendar (see FormCalendar); asks for calendar access when turned on. */

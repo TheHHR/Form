@@ -54,6 +54,10 @@ import com.thehhr.form.data.CheckIn
 import com.thehhr.form.data.HealthLog
 import com.thehhr.form.data.HealthLogic
 import com.thehhr.form.data.Symptom
+import com.thehhr.form.data.Medication
+import com.thehhr.form.data.Habit
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import com.thehhr.form.data.WorkoutLogic
 import com.thehhr.form.data.jsNumber
 
@@ -71,6 +75,9 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
     var measuring by remember { mutableStateOf(false) }
     var loggingBp by remember { mutableStateOf(false) }
     var symptom by remember { mutableStateOf<Symptom?>(null) } // an empty id adds a new one
+    var med by remember { mutableStateOf<Medication?>(null) } // likewise
+    var habit by remember { mutableStateOf<Habit?>(null) }
+    val today = java.time.LocalDate.now()
     val sleep = remember(health) { HealthTrends.sleep(health) }
     val heart = remember(health) { HealthTrends.resting(health) }
     val mood = remember(health) { HealthTrends.mood(health) }
@@ -90,6 +97,32 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
         topBar = { FormTopBar("Health", scroll, onBack = nav::pop) },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
+            // Daily things first: they're ticked off on Home, set up here.
+            item(key = "med-title") { SectionTitle("Medications") { TextButton(onClick = { med = Medication("", "") }) { Text("Add") } } }
+            itemsIndexed(health.medications, key = { _, m -> "med-${m.id}" }) { i, m ->
+                val taken = HealthLogic.adherence(m, health.doses, today)
+                GroupedItem(i, health.medications.size, modifier = Modifier.animateItem(), onClick = { med = m },
+                    supporting = { Text(listOfNotNull(m.dose.takeIf { it.isNotBlank() }, m.times.joinToString(", ").ifEmpty { "No times set" }).joinToString(" · ")) },
+                    trailing = if (taken != null) ({ LevelChip("$taken% taken", if (taken >= 80) 0 else if (taken >= 50) 1 else 2) }) else null,
+                ) { Text(m.name, style = MaterialTheme.typography.titleSmall) }
+            }
+            if (health.medications.isEmpty()) item(key = "med-empty") { EmptyNote("Add a medication or supplement to tick it off on Home each day.") }
+            else item(key = "med-note") {
+                Text("Taken: the share of doses ticked off over the last 7 days.", Modifier.padding(start = 4.dp, top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            item(key = "habit-title") { SectionTitle("Habits") { TextButton(onClick = { habit = Habit("", "") }) { Text("Add") } } }
+            itemsIndexed(health.habits, key = { _, x -> "habit-${x.id}" }) { i, x ->
+                val streak = HealthLogic.streak(x.id, health.habitDays, today)
+                val week = (0..6).count { x.id in health.habitDays[today.minusDays(it.toLong()).toString()].orEmpty() }
+                GroupedItem(i, health.habits.size, modifier = Modifier.animateItem(), onClick = { habit = x },
+                    supporting = { Text("$week of the last 7 days") },
+                    trailing = if (streak > 1) ({ LevelChip("$streak-day streak", 0) }) else null,
+                ) { Text(x.name, style = MaterialTheme.typography.titleSmall) }
+            }
+            if (health.habits.isEmpty()) item(key = "habit-empty") { EmptyNote("Add a habit (stretch, read, no sugar…) to tick it off on Home.") }
+
             item(key = "sleep-title") { SectionTitle("Sleep & recovery") }
             if (!vm.device.recoveryEnabled) item(key = "sleep-setup") {
                 Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
@@ -151,6 +184,69 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
     if (measuring) BodySheet(vm) { measuring = false }
     if (loggingBp) BloodPressureSheet(vm) { loggingBp = false }
     symptom?.let { s -> SymptomSheet(vm, s) { symptom = null } }
+    med?.let { m -> MedicationSheet(vm, m) { med = null } }
+    habit?.let { x -> HabitSheet(vm, x) { habit = null } }
+}
+
+/** Add (empty id) or edit a medication: name, dose, and the times of day it's due. */
+@Composable
+private fun MedicationSheet(vm: FormStore, m: Medication, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(m.name) }
+    var dose by remember { mutableStateOf(m.dose) }
+    var times by remember { mutableStateOf(m.times) }
+    var picking by remember { mutableStateOf(false) }
+    val editing = m.id.isNotEmpty()
+    FormSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp)
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (editing) "Edit medication" else "Add a medication", style = MaterialTheme.typography.titleMediumEmphasized)
+            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            OutlinedTextField(dose, { dose = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Dose (optional)") },
+                placeholder = { Text("e.g. 1 tablet, 1000 IU") }, singleLine = true)
+            FieldLabel("Times")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                times.forEach { t ->
+                    androidx.compose.material3.InputChip(selected = false, onClick = { times = times - t }, label = { Text(t) },
+                        trailingIcon = { Icon(Icons.Rounded.Close, "Remove $t", Modifier.padding(0.dp)) })
+                }
+                androidx.compose.material3.AssistChip(onClick = { picking = true }, label = { Text("Add time") },
+                    leadingIcon = { Icon(Icons.Rounded.Add, null) })
+            }
+            Button(onClick = { close { vm.saveMedication(m.copy(name = name, dose = dose, times = times)) } }, enabled = name.isNotBlank() && times.isNotEmpty(),
+                shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+            }
+            if (editing) TextButton(onClick = { close { vm.deleteMedication(m.id) } }, modifier = Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove medication") }
+        }
+    }
+    if (picking) TimeDialog(times.lastOrNull()?.let { HealthLogic.minutes(it) } ?: 8 * 60, { picking = false }) { min ->
+        times = (times + "%02d:%02d".format(min / 60, min % 60)).distinct().sorted(); picking = false
+    }
+}
+
+/** Add (empty id), rename or delete a habit. */
+@Composable
+private fun HabitSheet(vm: FormStore, x: Habit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(x.name) }
+    val editing = x.id.isNotEmpty()
+    FormSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (editing) "Edit habit" else "Add a habit", style = MaterialTheme.typography.titleMediumEmphasized)
+            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Habit") }, singleLine = true)
+            if (!editing) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Stretch", "Walk", "Read", "Meditate", "No sugar", "No alcohol", "In bed by 23:00").forEach { n -> Pill(name == n, { name = n }, label = { Text(n) }) }
+            }
+            Button(onClick = { close { vm.saveHabit(x.copy(name = name)) } }, enabled = name.isNotBlank(),
+                shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+            }
+            if (editing) TextButton(onClick = { close { vm.deleteHabit(x.id) } }, modifier = Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete habit") }
+        }
+    }
 }
 
 /** Lengths follow the height unit: inches for ft/in, else centimetres. */

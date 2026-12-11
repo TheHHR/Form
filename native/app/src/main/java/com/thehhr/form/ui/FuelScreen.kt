@@ -92,6 +92,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.Check
 import com.thehhr.form.data.HealthLogic
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
@@ -405,7 +407,11 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
     }
 }
 
-/** Home's health summary for the day (last night's sleep and resting heart rate); tap it for the Health screen. */
+/**
+ * Home's health for the day: last night's sleep, the mood check-in, doses to take and habits to tick off. Tap the card
+ * for the Health screen (history, charts and setup).
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun HealthCard(vm: FormStore, nav: Nav, date: String) {
     val r = vm.data.health.recovery[date]
@@ -435,9 +441,35 @@ private fun HealthCard(vm: FormStore, nav: Nav, date: String) {
             } else DayRow(Icons.Rounded.Mood, if (date == vm.todayKey) "How are you today?" else "No check-in", "Mood and energy") {
                 FilledTonalButton(onClick = { checking = true }, shapes = ButtonDefaults.shapes()) { Text("Check in") }
             }
+            HealthToday(vm, date)
         }
     }
     if (checking) CheckInSheet(vm, date) { checking = false }
+}
+
+/** The day's doses (take, or undo) and habit chips, under the check-in on Home's Health card. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun HealthToday(vm: FormStore, date: String) {
+    val h = vm.data.health
+    HealthLogic.dosesOn(h.medications, h.doses, date).forEach { d ->
+        val log = d.log
+        DayRow(Icons.Rounded.Medication, "${d.med.name} · ${d.time}",
+            listOfNotNull(d.med.dose.takeIf { it.isNotBlank() }, if (log == null) null else if (log.taken) "taken" else "skipped").joinToString(" · ").ifEmpty { "Due" }) {
+            if (log == null) FilledTonalButton(onClick = { vm.logDose(date, d.med.id, d.time, true) }, shapes = ButtonDefaults.shapes()) { Text("Take") }
+            else TextButton(onClick = { vm.logDose(date, d.med.id, d.time, null) }) { Text("Undo") }
+        }
+    }
+    if (h.habits.isNotEmpty()) {
+        val done = h.habitDays[date].orEmpty()
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            h.habits.forEach { x ->
+                val on = x.id in done
+                androidx.compose.material3.FilterChip(selected = on, onClick = { vm.toggleHabit(date, x.id) }, label = { Text(x.name) },
+                    leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null)
+            }
+        }
+    }
 }
 
 /** One row of the day card: a tonal shape with an icon, two lines, and an action. */

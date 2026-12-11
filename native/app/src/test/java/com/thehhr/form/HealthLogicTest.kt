@@ -1,6 +1,9 @@
 package com.thehhr.form
 
+import com.thehhr.form.data.DoseLog
 import com.thehhr.form.data.HealthLogic
+import com.thehhr.form.data.Medication
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -18,5 +21,37 @@ class HealthLogicTest {
         assertEquals("Hypertensive crisis", cat(150, 125))
         assertEquals("Low", cat(85, 55))
         assertEquals(3, HealthLogic.bpCategory(190, 100).level)
+    }
+
+    private val vitD = Medication("d", "Vitamin D", "1000 IU", listOf("08:00"), since = "2026-12-01")
+    private val iron = Medication("i", "Iron", times = listOf("07:30", "20:00"), since = "2026-12-05")
+
+    @Test fun dosesOnADayAreInTimeOrderWithWhatWasLogged() {
+        val doses = listOf(DoseLog("2026-12-05", "d", "08:00", true), DoseLog("2026-12-04", "i", "07:30", true))
+        val day = HealthLogic.dosesOn(listOf(vitD, iron), doses, "2026-12-05")
+        assertEquals(listOf("07:30", "08:00", "20:00"), day.map { it.time })
+        assertEquals(listOf(null, true, null), day.map { it.log?.taken })
+        // Iron starts on the 5th: nothing due before it.
+        assertEquals(listOf("Vitamin D"), HealthLogic.dosesOn(listOf(vitD, iron), doses, "2026-12-04").map { it.med.name })
+    }
+
+    @Test fun adherenceCountsFullDaysSinceTheStart() {
+        val today = LocalDate.parse("2026-12-08")
+        // Vitamin D: 7 full days (1st–7th), taken on 5 of them (a skip and an extra time don't count).
+        val doses = (1..5).map { DoseLog("2026-12-0$it", "d", "08:00", true) } +
+            DoseLog("2026-12-06", "d", "08:00", false) + DoseLog("2026-12-07", "d", "09:00", true) + DoseLog("2026-12-08", "d", "08:00", true)
+        assertEquals(71, HealthLogic.adherence(vitD, doses, today))
+        // Iron: 5th–7th, two times a day = 6 scheduled, none taken.
+        assertEquals(0, HealthLogic.adherence(iron, doses, today))
+        assertEquals(null, HealthLogic.adherence(iron, doses, LocalDate.parse("2026-12-05"))) // started today: no full day yet
+    }
+
+    @Test fun streakCountsBackFromTodayOrYesterday() {
+        val days = mapOf("2026-12-05" to setOf("s"), "2026-12-06" to setOf("s", "r"), "2026-12-07" to setOf("s"))
+        assertEquals(3, HealthLogic.streak("s", days, LocalDate.parse("2026-12-07")))
+        assertEquals(3, HealthLogic.streak("s", days, LocalDate.parse("2026-12-08"))) // today still open
+        assertEquals(0, HealthLogic.streak("s", days, LocalDate.parse("2026-12-09")))
+        assertEquals(0, HealthLogic.streak("r", days, LocalDate.parse("2026-12-08")))
+        assertEquals(510, HealthLogic.minutes("08:30"))
     }
 }

@@ -20,6 +20,9 @@ import com.thehhr.form.data.BodyDay
 import com.thehhr.form.data.CheckIn
 import com.thehhr.form.data.BloodPressure
 import com.thehhr.form.data.Symptom
+import com.thehhr.form.data.Medication
+import com.thehhr.form.data.DoseLog
+import com.thehhr.form.data.Habit
 import com.thehhr.form.data.WorkoutHeart
 import com.thehhr.form.data.WorkoutSummary
 import com.thehhr.form.data.ProgressLog
@@ -502,6 +505,43 @@ class FormStore private constructor(val app: Application) {
 
     fun deleteSymptom(id: String) = update(VaultFile.Health) { d ->
         d.copy(health = d.health.copy(symptoms = d.health.symptoms.filter { it.id != id }))
+    }
+
+    /** Adds a medication (empty id: it starts today) or replaces the one with the same id. */
+    fun saveMedication(m: Medication) = update(VaultFile.Health) { d ->
+        val clean = m.copy(id = m.id.ifEmpty { "m${System.currentTimeMillis()}" }, name = m.name.trim().take(40).ifEmpty { "Medication" },
+            dose = m.dose.trim().take(40), times = m.times.distinct().sorted(), since = m.since ?: todayKey)
+        val list = d.health.medications
+        d.copy(health = d.health.copy(medications = if (list.any { it.id == clean.id }) list.map { if (it.id == clean.id) clean else it } else list + clean))
+    }
+
+    /** Removes the medication from the schedule; its logged doses stay as history. */
+    fun deleteMedication(id: String) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(medications = d.health.medications.filter { it.id != id }))
+    }
+
+    /** Marks one dose taken or skipped; null clears it back to due. */
+    fun logDose(date: String, medId: String, time: String, taken: Boolean?) = update(VaultFile.Health) { d ->
+        val kept = d.health.doses.filterNot { it.date == date && it.medId == medId && it.time == time }
+        d.copy(health = d.health.copy(doses = if (taken == null) kept else kept + DoseLog(date, medId, time, taken)))
+    }
+
+    fun saveHabit(h: Habit) = update(VaultFile.Health) { d ->
+        val clean = h.copy(id = h.id.ifEmpty { "h${System.currentTimeMillis()}" }, name = h.name.trim().take(40).ifEmpty { "Habit" })
+        val list = d.health.habits
+        d.copy(health = d.health.copy(habits = if (list.any { it.id == clean.id }) list.map { if (it.id == clean.id) clean else it } else list + clean))
+    }
+
+    /** Removes the habit and its ticks. */
+    fun deleteHabit(id: String) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(habits = d.health.habits.filter { it.id != id },
+            habitDays = d.health.habitDays.mapValues { it.value - id }.filterValues { it.isNotEmpty() }))
+    }
+
+    fun toggleHabit(date: String, id: String) = update(VaultFile.Health) { d ->
+        val done = d.health.habitDays[date].orEmpty()
+        val next = if (id in done) done - id else done + id
+        d.copy(health = d.health.copy(habitDays = if (next.isEmpty()) d.health.habitDays - date else d.health.habitDays + (date to next)))
     }
 
 
