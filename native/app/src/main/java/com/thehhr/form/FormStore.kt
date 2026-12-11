@@ -23,6 +23,7 @@ import com.thehhr.form.data.Symptom
 import com.thehhr.form.data.Medication
 import com.thehhr.form.data.DoseLog
 import com.thehhr.form.data.Habit
+import com.thehhr.form.data.ManualDay
 import com.thehhr.form.data.WorkoutHeart
 import com.thehhr.form.data.WorkoutSummary
 import com.thehhr.form.data.ProgressLog
@@ -544,6 +545,12 @@ class FormStore private constructor(val app: Application) {
     fun deleteHabit(id: String) = update(VaultFile.Health) { d ->
         d.copy(health = d.health.copy(habits = d.health.habits.filter { it.id != id },
             habitDays = d.health.habitDays.mapValues { it.value - id }.filterValues { it.isNotEmpty() }))
+    }
+
+    /** Steps or sleep entered by hand for [date]; a null field goes back to Health Connect's value. */
+    fun saveManual(date: String, change: (ManualDay) -> ManualDay) = update(VaultFile.Health) { d ->
+        val next = change(d.health.manual[date] ?: ManualDay())
+        d.copy(health = d.health.copy(manual = if (next.isEmpty) d.health.manual - date else d.health.manual + (date to next)))
     }
 
     fun logPeriodStart(date: String) = update(VaultFile.Health) { d ->

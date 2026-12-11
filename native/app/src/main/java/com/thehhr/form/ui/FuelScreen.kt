@@ -92,13 +92,15 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import com.thehhr.form.data.HealthLogic
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -128,7 +130,6 @@ private fun FuelDay(vm: FormStore, nav: Nav, date: String, onDate: (String) -> U
         }
         // Home's first card: the day's training (start today's routine here), then burn and steps when Health Connect is on.
         item { ActivityCard(vm, nav, date) }
-        item { HealthCard(vm, nav, date) }
         item {
             // Hero: calories left, with the ring; macros and water as matching tonal tiles below.
             val left = targets.cals - cals
@@ -209,7 +210,7 @@ private fun FuelDay(vm: FormStore, nav: Nav, date: String, onDate: (String) -> U
                         trailing = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (!skipped) Text("${jsRound(m.cals)}", style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
-                                IconButton(onClick = { vm.deleteMealEntry(date, m.id) }) { Icon(Icons.Rounded.Close, "Remove ${m.name}") }
+                                IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { vm.deleteMealEntry(date, m.id) }) { Icon(Icons.Rounded.Close, "Remove ${m.name}") }
                             }
                         },
                     ) { Text(m.name, color = if (skipped) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified) }
@@ -312,7 +313,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                         shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                         Text(addLabel, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
                     }
-                    TextButton(onClick = { picked = null }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Choose another meal") }
+                    TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { picked = null }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Choose another meal") }
                 }
             } else {
                 OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
@@ -324,7 +325,7 @@ private fun LogMealSheet(vm: FormStore, date: String, day: DayLog, onClose: () -
                 }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                     Text(addLabel, style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
                 }
-                TextButton(onClick = { mode = 0 }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Back to library") }
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { mode = 0 }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Back to library") }
             }
             }
             }
@@ -353,9 +354,11 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
     }
     val during = hc?.during.orEmpty()
     val (total, burns) = HealthSync.burned(sessions, hc)
-    val steps = hc?.steps
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    // Steps entered by hand on the Health page win over Health Connect's count for that day.
+    val steps = vm.data.health.manual[date]?.steps?.toLong() ?: hc?.steps
+    // Home's one card: the whole card opens the Health page on this day (the buttons inside keep their own action).
+    Card(onClick = { nav.push(Route.Health(date)) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         // One 20 dp inset for everything in the card: the steps, the day row's button and the session burns end on one edge.
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
@@ -369,7 +372,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                         Text(" kcal burned", style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
-                if (health) Column(horizontalAlignment = Alignment.End) {
+                if (health || steps != null) Column(horizontalAlignment = Alignment.End) {
                     RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
                     Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -385,7 +388,7 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                 planned != null && sessions.none { it.name == planned.name } -> DayRow(Icons.Rounded.FitnessCenter, planned.name, routineLine(vm, planned)) {
                     Button(onClick = { startRoutine(vm, planned) }, enabled = planned.items.isNotEmpty(), shapes = ButtonDefaults.shapes()) { Text("Start") }
                 }
-                sessions.isEmpty() -> DayRow(Icons.Rounded.Bedtime, "Rest day", if (today) "Nothing scheduled" else "No workout logged") {
+                sessions.isEmpty() -> DayRow(Icons.Rounded.SelfImprovement, "Rest day", if (today) "Nothing scheduled" else "No workout logged") {
                     if (today) FilledTonalButton(onClick = { nav.selectTab(Tab.Plans) }, shapes = ButtonDefaults.shapes()) { Text("Routines") }
                 }
             }
@@ -404,75 +407,51 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                     Text("${if (estimate) "~" else ""}${jsRound(burns[i])} kcal", style = MaterialTheme.typography.titleSmallEmphasized)
                 }
             }
+            HealthGlance(vm, date)
         }
     }
 }
 
 /**
- * Home's health for the day: last night's sleep, the mood check-in, doses to take and habits to tick off. Tap the card
- * for the Health screen (history, charts and setup).
+ * The bottom row of Home's Activity card: the day's health at a glance (last night's sleep, doses left, habits done,
+ * mood), with a chevron to the Health page where each is taken, ticked or entered.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun HealthCard(vm: FormStore, nav: Nav, date: String) {
-    val r = vm.data.health.recovery[date]
-    val checkIn = vm.data.health.checkins[date]
-    var checking by remember { mutableStateOf(false) }
-    Card(onClick = { nav.push(Route.Health) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Favorite, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
-                Spacer(Modifier.width(12.dp))
-                Text("Health", Modifier.weight(1f), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Open Health", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun HealthGlance(vm: FormStore, date: String) {
+    val h = vm.data.health
+    val night = HealthLogic.night(h, date)
+    val doses = HealthLogic.dosesOn(h.medications, h.doses, date)
+    val habitsDone = h.habitDays[date].orEmpty().count { id -> h.habits.any { it.id == id } }
+    val mood = h.checkins[date]
+    val today = date == vm.todayKey
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            var any = false
+            night?.let { any = true; Glance(Icons.Rounded.Bedtime, HealthTrends.duration(it.minutes), "Slept") }
+            if (doses.isNotEmpty()) {
+                any = true
+                val open = doses.count { it.log == null }
+                Glance(Icons.Rounded.Medication, if (open == 0) "All taken" else "$open due", "Medication")
             }
-            when {
-                r != null && (r.sleepMin != null || r.restingHr != null) -> DayRow(Icons.Rounded.Bedtime,
-                    r.sleepMin?.let { "${HealthTrends.duration(it)} sleep" } ?: "Resting heart rate",
-                    listOfNotNull(r.bedtime?.let { b -> r.wake?.let { w -> "$b – $w" } }, r.restingHr?.let { "resting HR $it bpm" }).joinToString(" · ")) {}
-                !vm.device.recoveryEnabled -> DayRow(Icons.Rounded.Bedtime, "Sleep & heart rate", "Connect Health Connect in Settings") {}
-                else -> DayRow(Icons.Rounded.Bedtime, "No sleep data", if (date == vm.todayKey) "Nothing synced for last night yet" else "Nothing synced for this night") {}
-            }
-            if (checkIn != null) DayRow(Icons.Rounded.Mood, "Feeling ${HealthLogic.MOODS[checkIn.mood - 1].lowercase()}",
-                "Energy ${HealthLogic.ENERGY[checkIn.energy - 1].lowercase()}" + if (checkIn.note.isNotEmpty()) " · ${checkIn.note}" else "") {
-                TextButton(onClick = { checking = true }) { Text("Edit") }
-            } else DayRow(Icons.Rounded.Mood, if (date == vm.todayKey) "How are you today?" else "No check-in", "Mood and energy") {
-                FilledTonalButton(onClick = { checking = true }, shapes = ButtonDefaults.shapes()) { Text("Check in") }
-            }
-            HealthToday(vm, date)
+            if (h.habits.isNotEmpty()) { any = true; Glance(Icons.Rounded.CheckCircle, "$habitsDone/${h.habits.size}", "Habits done") }
+            if (mood != null) { any = true; Glance(Icons.Rounded.Mood, HealthLogic.MOODS[mood.mood - 1], "Mood") }
+            else if (today) { any = true; Glance(Icons.Rounded.Mood, "Check in", null) }
+            if (!any) Glance(Icons.Rounded.Favorite, "Health", null)
         }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (checking) CheckInSheet(vm, date) { checking = false }
 }
 
-/** The day's doses (take, or undo) and habit chips, under the check-in on Home's Health card. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** A small tonal stat pill: icon and short text ([label] is what a screen reader says before it). */
 @Composable
-private fun HealthToday(vm: FormStore, date: String) {
-    val h = vm.data.health
-    // Cycle (opt-in): today's day and phase, from the last logged start.
-    if (vm.device.cycleEnabled && date == vm.todayKey) HealthLogic.cycle(h.periodStarts, LocalDate.parse(date))?.let { c ->
-        DayRow(Icons.Rounded.CalendarMonth, "Cycle day ${c.day}", "${c.phase} · next ~${displayDate(c.nextStart.toString())}") {}
-    }
-    HealthLogic.dosesOn(h.medications, h.doses, date).forEach { d ->
-        val log = d.log
-        DayRow(Icons.Rounded.Medication, "${d.med.name} · ${d.time}",
-            listOfNotNull(d.med.dose.takeIf { it.isNotBlank() }, if (log == null) null else if (log.taken) "taken" else "skipped").joinToString(" · ").ifEmpty { "Due" }) {
-            if (log == null) FilledTonalButton(onClick = { vm.logDose(date, d.med.id, d.time, true) }, shapes = ButtonDefaults.shapes()) { Text("Take") }
-            else TextButton(onClick = { vm.logDose(date, d.med.id, d.time, null) }) { Text("Undo") }
-        }
-    }
-    if (h.habits.isNotEmpty()) {
-        val done = h.habitDays[date].orEmpty()
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            h.habits.forEach { x ->
-                val on = x.id in done
-                androidx.compose.material3.FilterChip(selected = on, onClick = { vm.toggleHabit(date, x.id) }, label = { Text(x.name) },
-                    leadingIcon = if (on) ({ Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }) else null)
-            }
+private fun Glance(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String?) {
+    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.semantics(mergeDescendants = true) { if (label != null) contentDescription = "$label $text" }) {
+        Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

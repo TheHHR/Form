@@ -103,7 +103,7 @@ private fun StepFrame(step: Int, count: Int, onSkip: (() -> Unit)?, content: @Co
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             StepDots(step, count, Modifier.weight(1f))
-            if (onSkip != null) TextButton(onClick = onSkip) { Text("Skip") }
+            if (onSkip != null) TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = onSkip) { Text("Skip") }
         }
         AnimatedContent(step, Modifier.weight(1f), transitionSpec = {
             val dir = if (targetState > initialState) 1 else -1
@@ -312,7 +312,7 @@ private fun HealthStep(vm: FormStore, onDone: () -> Unit) {
                 else request.launch(wanted)
             }
         })
-        TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(if (available) "Not now" else "Continue") }
+        TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(if (available) "Not now" else "Continue") }
     }
 }
 
@@ -338,7 +338,7 @@ private fun FolderStep(vm: FormStore, error: String?, loading: Boolean) = StepPa
         androidx.compose.material3.LoadingIndicator()
     } else {
         FolderPicker(vm) { launch -> BigButton("Pick folder", launch) }
-        TextButton(onClick = vm::useLocalFolder, modifier = Modifier.fillMaxWidth()) { Text("Skip, use Documents/Form") }
+        TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = vm::useLocalFolder, modifier = Modifier.fillMaxWidth()) { Text("Skip, use Documents/Form") }
     }
 }
 

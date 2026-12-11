@@ -107,8 +107,8 @@ fun ExerciseDetailScreen(vm: FormStore, nav: Nav, id: String) {
             FormTopBar(exTitle(e), scroll, subtitle = e?.let { jsTitle("${it.target} · ${it.equipment}") }, onBack = nav::pop) {
                 LikeButton(id in d.liked) { vm.toggleLike(id) }
                 if (e?.custom == true) {
-                    IconButton(onClick = { editingCustom = true }) { Icon(Icons.Rounded.Edit, "Edit exercise") }
-                    IconButton(onClick = { deletingCustom = true }) { Icon(Icons.Rounded.Delete, "Delete exercise") }
+                    IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { editingCustom = true }) { Icon(Icons.Rounded.Edit, "Edit exercise") }
+                    IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { deletingCustom = true }) { Icon(Icons.Rounded.Delete, "Delete exercise") }
                 }
             }
         },
@@ -209,8 +209,8 @@ fun ExerciseDetailScreen(vm: FormStore, nav: Nav, id: String) {
         icon = { Icon(Icons.Rounded.Delete, null) },
         title = { Text("Delete ${exTitle(e)}?") },
         text = { Text("It's removed from your routines. Past logs are kept.") },
-        confirmButton = { TextButton(onClick = { deletingCustom = false; nav.pop(); vm.deleteCustomExercise(id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { deletingCustom = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { deletingCustom = false; nav.pop(); vm.deleteCustomExercise(id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { deletingCustom = false }) { Text("Cancel") } },
     )
 }
 
@@ -369,15 +369,15 @@ private fun TagsDialog(current: List<String>, known: List<String>, onDismiss: ()
                     label = { Text("New tag") }, supportingText = { Text("${tags.size}/${Limits.TAGS_PER_EXERCISE}") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add(text) }),
-                    trailingIcon = { IconButton(onClick = { add(text) }, enabled = text.isNotBlank()) { Icon(Icons.Rounded.Add, "Add tag") } })
+                    trailingIcon = { IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { add(text) }, enabled = text.isNotBlank()) { Icon(Icons.Rounded.Add, "Add tag") } })
                 val suggestions = known.filter { k -> tags.none { it.equals(k, true) } && k.contains(text.trim(), true) }.take(8)
                 if (suggestions.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     suggestions.forEach { s -> Pill(false, { add(s) }, label = { Text("#$s") }) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(if (text.isNotBlank()) (tags + text) else tags) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { onSave(if (text.isNotBlank()) (tags + text) else tags) }) { Text("Save") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

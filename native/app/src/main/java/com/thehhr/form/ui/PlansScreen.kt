@@ -166,8 +166,8 @@ fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit) {
         icon = { Icon(Icons.Rounded.Edit, null) },
         title = { Text(title) },
         text = { OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Name") }) },
-        confirmButton = { TextButton(onClick = { onDone(name.trim()) }, enabled = name.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } },
+        confirmButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { onDone(name.trim()) }, enabled = name.isNotBlank()) { Text("Save") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { onDone(null) }) { Text("Cancel") } },
     )
 }
 
@@ -275,7 +275,7 @@ private fun MealEditor(vm: FormStore, meal: Meal, onClose: () -> Unit) {
             }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                 Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }
-            if (exists) TextButton(onClick = { close { vm.deleteMeal(meal.id) } }, modifier = Modifier.align(Alignment.CenterHorizontally),
+            if (exists) TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { close { vm.deleteMeal(meal.id) } }, modifier = Modifier.align(Alignment.CenterHorizontally),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete meal") }
         }
     }
@@ -293,8 +293,8 @@ fun RoutineEditorScreen(vm: FormStore, nav: Nav, id: String) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             FormTopBar(routine.name, scroll, subtitle = "${routine.items.size} exercises", onBack = nav::pop) {
-                IconButton(onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename routine") }
-                IconButton(onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Delete routine") }
+                IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { renaming = true }) { Icon(Icons.Rounded.Edit, "Rename routine") }
+                IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { deleting = true }) { Icon(Icons.Rounded.Delete, "Delete routine") }
             }
         },
         floatingActionButton = {
@@ -323,10 +323,10 @@ fun RoutineEditorScreen(vm: FormStore, nav: Nav, id: String) {
                                 if (partnerIdx >= 0) Text("Superset with ${exTitle(vm.exercise(routine.items[partnerIdx].exerciseId))}",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
                             }
-                            IconButton(onClick = { edit { r -> r.copy(items = r.items.toMutableList().apply { add(i - 1, removeAt(i)) }) } }, enabled = i > 0) {
+                            IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { edit { r -> r.copy(items = r.items.toMutableList().apply { add(i - 1, removeAt(i)) }) } }, enabled = i > 0) {
                                 Icon(Icons.Rounded.KeyboardArrowUp, "Move up")
                             }
-                            IconButton(onClick = { edit { r -> r.copy(items = r.items.toMutableList().apply { add(i + 1, removeAt(i)) }) } }, enabled = i < routine.items.lastIndex) {
+                            IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { edit { r -> r.copy(items = r.items.toMutableList().apply { add(i + 1, removeAt(i)) }) } }, enabled = i < routine.items.lastIndex) {
                                 Icon(Icons.Rounded.KeyboardArrowDown, "Move down")
                             }
                         }
@@ -347,9 +347,9 @@ fun RoutineEditorScreen(vm: FormStore, nav: Nav, id: String) {
                             if (item.timed) Pill(item.distance, { editItem(i) { it.copy(distance = !it.distance) } }, label = { Text("Distance") })
                         }
                         Row {
-                            if (partnerIdx >= 0) TextButton(onClick = { edit { r -> r.copy(items = r.items.map { if (it.superset == item.superset) it.copy(superset = null) else it }) } }) {
+                            if (partnerIdx >= 0) TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { edit { r -> r.copy(items = r.items.map { if (it.superset == item.superset) it.copy(superset = null) else it }) } }) {
                                 Icon(Icons.Rounded.LinkOff, null); Spacer(Modifier.width(4.dp)); Text("Unlink")
-                            } else if (i < routine.items.lastIndex) TextButton(onClick = {
+                            } else if (i < routine.items.lastIndex) TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = {
                                 val token = (System.currentTimeMillis() % 1_000_000).toString(36)
                                 val next = routine.items[i + 1]
                                 edit { r -> r.copy(items = r.items.map {
@@ -361,7 +361,7 @@ fun RoutineEditorScreen(vm: FormStore, nav: Nav, id: String) {
                                 }) }
                             }) { Icon(Icons.Rounded.Link, null); Spacer(Modifier.width(4.dp)); Text("Superset with next") }
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { edit { r -> r.copy(items = r.items.filterIndexed { j, _ -> j != i }) } }) {
+                            TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { edit { r -> r.copy(items = r.items.filterIndexed { j, _ -> j != i }) } }) {
                                 Text("Remove", color = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -376,8 +376,8 @@ fun RoutineEditorScreen(vm: FormStore, nav: Nav, id: String) {
         icon = { Icon(Icons.Rounded.Delete, null) },
         title = { Text("Delete ${routine.name}?") },
         text = { Text("Logs from past workouts are kept.") },
-        confirmButton = { TextButton(onClick = { deleting = false; nav.pop(); vm.deleteRoutine(id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { deleting = false; nav.pop(); vm.deleteRoutine(id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { deleting = false }) { Text("Cancel") } },
     )
 }
 
@@ -399,12 +399,12 @@ fun ImportDialog(what: String, example: String, onDismiss: () -> Unit, onImport:
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { onImport(text, false); onDismiss() }, enabled = text.isNotBlank()) { Text("Add") } },
+        confirmButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { onImport(text, false); onDismiss() }, enabled = text.isNotBlank()) { Text("Add") } },
         dismissButton = {
             Row {
-                TextButton(onClick = { if (confirmReplace) { onImport(text, true); onDismiss() } else confirmReplace = true }, enabled = text.isNotBlank(),
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { if (confirmReplace) { onImport(text, true); onDismiss() } else confirmReplace = true }, enabled = text.isNotBlank(),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Replace") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") }
             }
         },
     )
@@ -446,7 +446,7 @@ private fun androidx.compose.foundation.layout.BoxScope.ShareBarSlot(visible: Bo
 private fun ShareBar(count: Int, all: Int, onAll: () -> Unit, modifier: Modifier = Modifier, onShare: () -> Unit) {
     androidx.compose.material3.Surface(modifier, shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 6.dp) {
         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onAll) { Text(if (count == all) "Clear" else "Select all") }
+            TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = onAll) { Text(if (count == all) "Clear" else "Select all") }
             Text("$count selected", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge)
             androidx.compose.material3.Button(onClick = onShare, enabled = count > 0, shapes = ButtonDefaults.shapes()) {
                 Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(8.dp)); Text("Share")

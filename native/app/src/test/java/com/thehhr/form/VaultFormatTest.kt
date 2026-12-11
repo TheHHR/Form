@@ -170,6 +170,15 @@ class VaultFormatTest {
         assertEquals(out, format.writeHealth(format.parseHealth(out)))
     }
 
+    @Test fun enteredStepsAndSleepRoundTrip() {
+        val text = "## Entered\n\n- 2026-12-05 · steps 8200 · sleep 7h 20m · bed 23:40 · wake 07:00\n- 2026-12-06 · steps 4100\n- 2026-12-07 · nothing here\n"
+        val h = format.parseHealth(text)
+        assertEquals(com.thehhr.form.data.ManualDay(8200, 440, "23:40", "07:00"), h.manual["2026-12-05"])
+        assertEquals(com.thehhr.form.data.ManualDay(steps = 4100), h.manual["2026-12-06"])
+        assertEquals(null, h.manual["2026-12-07"])
+        assertEquals(h, format.parseHealth(format.writeHealth(h)))
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

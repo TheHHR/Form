@@ -538,7 +538,7 @@ class VaultFormat(private val catalog: Catalog) {
     // ---------------------------------------------------------------- health (health.md)
 
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
-    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle")
+    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle", "entered")
     private val clock = Regex("^\\d{2}:\\d{2}$")
 
     /** Free text inside a "·"-separated health line: one line, no "·" (it would split the fields). */
@@ -556,6 +556,7 @@ class VaultFormat(private val catalog: Catalog) {
         val habits = mutableListOf<Habit>()
         val habitDays = LinkedHashMap<String, Set<String>>()
         val periods = mutableListOf<String>()
+        val manual = LinkedHashMap<String, ManualDay>()
         val extra = mutableListOf<String>()
         var section = ""
         var day: String? = null
@@ -604,7 +605,7 @@ class VaultFormat(private val catalog: Catalog) {
             }
             // One line per entry: "2026-12-05 · weight 74.2 · waist 82", "2026-12-05 · mood 4 · energy 3 · note …",
             // "2026-12-05 · 120/80 mmHg · pulse 62", "2026-12-05 · id s1 · Knee · severity 2 · resolved · note …".
-            if (section == "body" || section == "check-ins" || section == "blood pressure" || section == "symptoms") {
+            if (section == "body" || section == "check-ins" || section == "blood pressure" || section == "symptoms" || section == "entered") {
                 val parts = text1.split("·").map { it.trim() }
                 val date = parts.first().takeIf { isValidDate(it) } ?: continue
                 val note = text1.substringAfter(" · note ", "").trim()
@@ -618,6 +619,13 @@ class VaultFormat(private val catalog: Catalog) {
                         val mood = fields["mood"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
                         val energy = fields["energy"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
                         checkins[date] = CheckIn(mood, energy, note)
+                    }
+                    "entered" -> {
+                        val sleep = Regex("\\bsleep\\s+(\\d+)h\\s+(\\d+)m").find(text1)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+                        val bed = Regex("\\bbed\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)
+                        val wake = Regex("\\bwake\\s+(\\d{2}:\\d{2})").find(text1)?.groupValues?.get(1)
+                        val m = com.thehhr.form.data.ManualDay(fields["steps"]?.toIntOrNull()?.takeIf { it in 0..200_000 }, sleep?.takeIf { it in 1..24 * 60 }, bed, wake)
+                        if (!m.isEmpty) manual[date] = m
                     }
                     "blood pressure" -> {
                         val m = Regex("^(\\d{2,3})/(\\d{2,3})").find(parts.getOrNull(1).orEmpty()) ?: continue
@@ -661,7 +669,7 @@ class VaultFormat(private val catalog: Catalog) {
         return HealthLog(recovery, workouts, body, checkins, bp, symptoms,
             meds.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, doses,
             habits.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, habitDays.filterValues { it.isNotEmpty() },
-            periods.distinct().sorted(), extra)
+            periods.distinct().sorted(), manual, extra)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -766,6 +774,19 @@ class VaultFormat(private val catalog: Catalog) {
         if (ticked.isNotEmpty()) {
             lines.add("## Habit log"); lines.add("")
             for (date in ticked.keys.sorted()) lines.add("- $date · " + ticked.getValue(date).sorted().joinToString(" · "))
+            lines.add("")
+        }
+        val entered = h.manual.filterValues { !it.isEmpty }
+        if (entered.isNotEmpty()) {
+            lines.add("## Entered"); lines.add("")
+            for (date in entered.keys.sorted()) {
+                val m = entered.getValue(date)
+                val parts = mutableListOf(date)
+                m.steps?.let { parts += "steps $it" }
+                m.sleepMin?.let { parts += "sleep ${it / 60}h ${it % 60}m" }
+                if (m.sleepMin != null) { m.bedtime?.let { parts += "bed $it" }; m.wake?.let { parts += "wake $it" } }
+                lines.add("- " + parts.joinToString(" · "))
+            }
             lines.add("")
         }
         if (h.periodStarts.isNotEmpty()) {

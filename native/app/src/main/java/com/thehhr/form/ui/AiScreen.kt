@@ -179,7 +179,7 @@ private fun AiTab(vm: FormStore, startPane: String) {
                     else -> MealPane(vm, cfg)
                 }
             }
-            TextButton(onClick = { setup = true }) {
+            TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { setup = true }) {
                 Icon(Icons.Rounded.Key, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 Text("${AiConfig.PROVIDERS[cfg.provider]?.first} · ${cfg.model}", maxLines = 1)
             }
@@ -215,14 +215,14 @@ private fun AiStatus(vm: FormStore, task: AiTask) {
         LoadingIndicator(Modifier.size(48.dp))
         Text("Working… you can switch tabs", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = task::cancel) { Text("Cancel") }
+        TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = task::cancel) { Text("Cancel") }
     } }
     Reveal(task.error) { msg ->
         Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(msg, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { task.retry(vm) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { task.retry(vm) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
                     Text("Retry", fontWeight = FontWeight.Bold)
                 }
             }
@@ -361,7 +361,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
         OutlinedTextField(description, { description = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("What did you eat?") },
             placeholder = { Text("e.g. 200 g chicken breast, a cup of rice, salad with olive oil") },
             trailingIcon = {
-                IconButton(onClick = { camera.launch(photoUri) }, enabled = vision != false && !task.busy) {
+                IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { camera.launch(photoUri) }, enabled = vision != false && !task.busy) {
                     Icon(Icons.Rounded.PhotoCamera, "Take a photo of the meal")
                 }
             },
@@ -373,7 +373,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
                 if (bmp != null) androidx.compose.foundation.Image(bmp, "Meal photo", Modifier.size(56.dp).clip(MaterialTheme.shapes.medium),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text("Photo added", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { AiSession.photo = null }) { Text("Remove") }
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { AiSession.photo = null }) { Text("Remove") }
             }
         }
         Button(onClick = {
@@ -410,7 +410,7 @@ private fun MealPane(vm: FormStore, cfg: AiConfig) {
             }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                 Text("Add to $slot", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }
-            TextButton(onClick = { vm.saveMeal(est.meal); vm.message = "Saved to meal library" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { vm.saveMeal(est.meal); vm.message = "Saved to meal library" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Save to meal library")
             }
             }
@@ -456,7 +456,7 @@ internal fun AiSetupSheet(current: AiConfig, onDismiss: () -> Unit, onSave: (AiC
                 }, enabled = cfg().configured && !testing, shapes = ButtonDefaults.shapes()) { Text(if (testing) "Testing…" else "Test") }
                 Button(onClick = { close { onSave(cfg()) } }, enabled = cfg().configured, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Save") }
             }
-            if (current.provider.isNotEmpty()) TextButton(onClick = { close { onSave(AiConfig()) } }) { Text("Turn AI off", color = MaterialTheme.colorScheme.error) }
+            if (current.provider.isNotEmpty()) TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { close { onSave(AiConfig()) } }) { Text("Turn AI off", color = MaterialTheme.colorScheme.error) }
         }
     }
 }

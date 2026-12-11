@@ -260,8 +260,7 @@ fun AccentPicker(vm: FormStore) {
                     .semantics { role = Role.RadioButton; contentDescription = "Accent $name" + if (selected) ", selected" else "" },
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.animation.AnimatedVisibility(selected, enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
+                androidx.compose.animation.AnimatedVisibility(selected, enter = popIn(), exit = popOut()) {
                     Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = colors.second)
                 }
             }

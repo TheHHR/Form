@@ -63,6 +63,18 @@ object HealthLogic {
         return CycleInfo(day, length, last.plusDays(length.toLong()), phase, gaps.size)
     }
 
+    /** One night's sleep as shown: entered by hand if it was, else Health Connect's. Keyed by the wake-up date. */
+    data class Night(val minutes: Int, val bedtime: String?, val wake: String?, val entered: Boolean)
+
+    fun night(h: HealthLog, date: String): Night? {
+        h.manual[date]?.takeIf { it.sleepMin != null }?.let { return Night(it.sleepMin!!, it.bedtime, it.wake, true) }
+        val r = h.recovery[date]?.takeIf { it.sleepMin != null } ?: return null
+        return Night(r.sleepMin!!, r.bedtime, r.wake, false)
+    }
+
+    /** Minutes asleep from bedtime to wake ("23:40" to "07:00" is 440): crosses midnight when wake is earlier. */
+    fun sleepBetween(bed: String, wake: String): Int = (minutes(wake) - minutes(bed) + 24 * 60) % (24 * 60)
+
     /** "08:30" -> 510 (minutes after midnight). */
     fun minutes(hhmm: String): Int = hhmm.substringBefore(':').toInt() * 60 + hhmm.substringAfter(':').toInt()
 

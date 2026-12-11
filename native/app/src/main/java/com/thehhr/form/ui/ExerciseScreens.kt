@@ -94,7 +94,7 @@ fun matcher(query: String): (Exercise, String) -> Boolean {
 
 @Composable
 fun LikeButton(liked: Boolean, onToggle: () -> Unit) {
-    IconToggleButton(checked = liked, onCheckedChange = { onToggle() }) {
+    IconToggleButton(shapes = androidx.compose.material3.IconButtonDefaults.toggleableShapes(), checked = liked, onCheckedChange = { onToggle() }) {
         Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Unlike" else "Like",
             tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -167,7 +167,7 @@ fun LibraryScreen(vm: FormStore, nav: Nav, pick: Pick?, f: LibraryFilters) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             FormTopBar(title, scroll, subtitle = (pick as? Pick.Replace)?.let { exTitle(vm.exercise(it.fromId)) } ?: "${list.size} exercises", onBack = nav::pop) {
-                IconButton(onClick = { creating = true }) { Icon(Icons.Rounded.Add, "Create custom exercise") }
+                IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { creating = true }) { Icon(Icons.Rounded.Add, "Create custom exercise") }
             }
         },
         floatingActionButton = {
@@ -187,7 +187,7 @@ fun LibraryScreen(vm: FormStore, nav: Nav, pick: Pick?, f: LibraryFilters) {
                 TextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } }) else null,
+                    trailingIcon = if (query.isNotEmpty()) ({ IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } }) else null,
                     placeholder = { Text("Search name, muscle or tag", maxLines = 1) },
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = MaterialTheme.colorScheme.surface.copy(alpha = 0f),
@@ -282,12 +282,12 @@ fun CustomExerciseDialog(vm: FormStore, existing: Exercise?, onDone: (Exercise?)
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+            TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), enabled = name.isNotBlank(), onClick = {
                 if (existing == null) vm.addCustomExercise(name, category, equipment, target, description)?.let(onDone)
                 else if (vm.updateCustomExercise(existing.id, name, category, equipment, target, description)) onDone(vm.exercise(existing.id))
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = { onDone(null) }) { Text("Cancel") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { onDone(null) }) { Text("Cancel") } },
     )
 }
 
@@ -312,14 +312,14 @@ fun LogRow(vm: FormStore, log: ProgressLog, index: Int, count: Int, showName: Bo
         index, count, onClick = onClick,
         leading = if (showName) ({ ExerciseImage(vm.exercise(log.exerciseId), size = 56.dp) }) else null,
         supporting = { Text(WorkoutLogic.formatLog(log, vm.data.prefs.units) + if (log.notes.isNotEmpty()) " · ${log.notes}" else "") },
-        trailing = { IconButton(onClick = { confirm = true }) { Icon(Icons.Rounded.Delete, "Delete log") } },
+        trailing = { IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { confirm = true }) { Icon(Icons.Rounded.Delete, "Delete log") } },
     ) { Text(if (showName) exTitle(vm.exercise(log.exerciseId)) else displayDate(log.date), style = MaterialTheme.typography.titleSmall) }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         icon = { Icon(Icons.Rounded.Delete, null) },
         title = { Text("Delete this log?") },
-        confirmButton = { TextButton(onClick = { confirm = false; vm.deleteLog(log.id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { confirm = false; vm.deleteLog(log.id) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { confirm = false }) { Text("Cancel") } },
     )
 }
 

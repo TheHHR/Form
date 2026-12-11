@@ -185,7 +185,8 @@ class FormGlance : GlanceAppWidget() {
             dayLetters = days.map { it.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()) },
             routines = d.routines.filter { it.items.isNotEmpty() }.take(3).map { it.id to it.name },
             status = status, clock = clock, exDone = exDone, exTotal = exTotal, next = nextUp,
-            burned = burned, steps = activity?.steps?.takeIf { device.healthEnabled },
+            // Steps entered by hand for today win over Health Connect's (and show without it).
+            burned = burned, steps = d.health.manual[LocalDate.now().toString()]?.steps?.toLong() ?: activity?.steps?.takeIf { device.healthEnabled },
         )
     }
 

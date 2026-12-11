@@ -193,7 +193,7 @@ fun FormTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     // Single row: the title shares the line with back/actions, no tall empty header.
-    val nav: @Composable () -> Unit = { if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } }
+    val nav: @Composable () -> Unit = { if (onBack != null) IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } }
     val colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer)
     val titleText: @Composable () -> Unit = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLargeEmphasized) }
     if (subtitle != null) TopAppBar(title = titleText, subtitle = { Text(subtitle, maxLines = 1) }, navigationIcon = nav, actions = actions, scrollBehavior = scroll, colors = colors)
@@ -499,12 +499,12 @@ fun PastDateDialog(initial: java.time.LocalDate, onDismiss: () -> Unit, onPick: 
     androidx.compose.material3.DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = {
                 // DatePicker speaks UTC midnight; reading it in the local zone would shift west-of-UTC users a day back.
                 state.selectedDateMillis?.let { onPick(java.time.Instant.ofEpochMilli(it).atZone(utc).toLocalDate()) } ?: onDismiss()
             }) { Text("OK") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
     ) { androidx.compose.material3.DatePicker(state) }
 }
 
@@ -516,9 +516,9 @@ fun TimeDialog(initialMinutes: Int, onDismiss: () -> Unit, onSet: (Int) -> Unit)
     var mode by remember { mutableStateOf(androidx.compose.material3.TimePickerDisplayMode.Picker) }
     androidx.compose.material3.TimePickerDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onSet(state.hour * 60 + state.minute) }) { Text("Set") } },
+        confirmButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { onSet(state.hour * 60 + state.minute) }) { Text("Set") } },
         title = { androidx.compose.material3.TimePickerDialogDefaults.Title(displayMode = mode) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = onDismiss) { Text("Cancel") } },
         modeToggleButton = {
             androidx.compose.material3.TimePickerDialogDefaults.DisplayModeToggle(onDisplayModeChange = {
                 mode = if (mode == androidx.compose.material3.TimePickerDisplayMode.Picker) androidx.compose.material3.TimePickerDisplayMode.Input
@@ -579,6 +579,15 @@ fun Modifier.onHold(label: String?, action: () -> Unit): Modifier = this
             if (up == null) action()
         }
     }
+
+/** Badges, checks and FABs pop in and out with the theme's fast springs (scale and fade), never the generic defaults. */
+@Composable
+fun popIn() = androidx.compose.animation.scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) +
+    androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())
+
+@Composable
+fun popOut() = androidx.compose.animation.scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) +
+    androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
 
 /** A progress value that glides to its new target with the theme's spatial spring (bars and rings fill, not jump). */
 @Composable

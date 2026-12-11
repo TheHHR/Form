@@ -141,7 +141,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
             // Header like M3 Expressive health apps: period title with its arrows, one big number, a plain-language line.
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Tap the title to jump back to the current period (plain text: no press effect).
-                Text(selLabel ?: periodLabel, Modifier.weight(1f).animateContentSize()
+                Text(selLabel ?: periodLabel, Modifier.weight(1f).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
                     .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                         enabled = offset != 0 || selected != null, onClickLabel = "Go to current $scope") { offset = 0; selected = null },
                     style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 1)
@@ -155,10 +155,8 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
                 }
             }
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                androidx.compose.animation.AnimatedContent(sets, label = "sets", transitionSpec = {
-                    (androidx.compose.animation.slideInVertically { it / 2 } + androidx.compose.animation.fadeIn()) togetherWith
-                        (androidx.compose.animation.slideOutVertically { -it / 2 } + androidx.compose.animation.fadeOut())
-                }) { n -> Text("%,d".format(n), style = MaterialTheme.typography.displayMediumEmphasized) }
+                // Rolls like every other number in the app (theme springs), not a generic slide.
+                RollingText("%,d".format(sets), sets.toDouble(), style = MaterialTheme.typography.displayMediumEmphasized)
                 Text(if (sets == 1) " set" else " sets", Modifier.padding(bottom = 10.dp, start = 4.dp), style = MaterialTheme.typography.titleMediumEmphasized)
             }
             Text(
@@ -263,7 +261,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
                 ) { Text(exTitle(vm.exercise(id)), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
             }
             if (exercises.size > 5) item(key = "exercises-more") {
-                TextButton(onClick = { allExercises = !allExercises }, modifier = Modifier.fillMaxWidth().animateItem()) {
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { allExercises = !allExercises }, modifier = Modifier.fillMaxWidth().animateItem()) {
                     Text(if (allExercises) "Show fewer" else "All ${exercises.size} exercises")
                 }
             }
@@ -279,7 +277,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
                 Box(Modifier.animateItem()) { LogRow(vm, log, i, dayLogs.size) { nav.push(Route.Detail(log.exerciseId)) } }
             }
         }
-        if (dates.size > shownDays) item { TextButton(onClick = { shownDays += 14 }, modifier = Modifier.fillMaxWidth()) { Text("Show more") } }
+        if (dates.size > shownDays) item { TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { shownDays += 14 }, modifier = Modifier.fillMaxWidth()) { Text("Show more") } }
     }
 }
 
@@ -431,9 +429,7 @@ private fun Bars(values: List<Int>, labels: List<String>, names: List<String>, t
                                 contentAlignment = Alignment.TopCenter,
                             ) {
                                 // The selection badge sits inside the bar's rounded top, scaled to the bar's width.
-                                androidx.compose.animation.AnimatedVisibility(isSel && enabled,
-                                    enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
-                                    exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
+                                androidx.compose.animation.AnimatedVisibility(isSel && enabled, enter = popIn(), exit = popOut()) {
                                     Box(Modifier.padding(top = 3.dp).widthIn(max = 28.dp).fillMaxWidth(0.84f).aspectRatio(1f)
                                         .clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.onTertiary),
                                         contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Check, null, Modifier.fillMaxSize(0.62f), tint = pick) }

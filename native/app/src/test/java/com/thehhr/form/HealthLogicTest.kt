@@ -69,4 +69,19 @@ class HealthLogicTest {
         assertEquals("Late", HealthLogic.cycle(listOf("2026-11-01"), LocalDate.parse("2026-12-02"))!!.phase)
         assertEquals(null, HealthLogic.cycle(emptyList(), LocalDate.parse("2026-12-02")))
     }
+
+    @Test fun enteredSleepWinsOverHealthConnect() {
+        val h = com.thehhr.form.data.HealthLog(
+            recovery = mapOf("2026-12-05" to com.thehhr.form.data.RecoveryDay(sleepMin = 300, bedtime = "01:00", wake = "06:00"),
+                "2026-12-06" to com.thehhr.form.data.RecoveryDay(sleepMin = 420)),
+            manual = mapOf("2026-12-05" to com.thehhr.form.data.ManualDay(sleepMin = 440, bedtime = "23:40", wake = "07:00"),
+                "2026-12-07" to com.thehhr.form.data.ManualDay(steps = 9000)),
+        )
+        assertEquals(HealthLogic.Night(440, "23:40", "07:00", true), HealthLogic.night(h, "2026-12-05"))
+        assertEquals(HealthLogic.Night(420, null, null, false), HealthLogic.night(h, "2026-12-06"))
+        assertEquals(null, HealthLogic.night(h, "2026-12-07")) // steps only: no sleep entered
+        assertEquals(440, HealthLogic.sleepBetween("23:40", "07:00"))
+        assertEquals(90, HealthLogic.sleepBetween("13:00", "14:30"))
+        assertEquals(listOf("2026-12-05" to 7.3, "2026-12-06" to 7.0), com.thehhr.form.ui.HealthTrends.sleep(h).points)
+    }
 }

@@ -197,16 +197,16 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
         title = { Text("Finish workout?") },
         text = { Text("Checked sets are saved to your training log. Discard removes every set from this session.") },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = {
                 finishing = false
                 finish()
             }) { Text("Finish") }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { finishing = false; vm.discardWorkout(); vm.message = "Workout discarded" },
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { finishing = false; vm.discardWorkout(); vm.message = "Workout discarded" },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
-                TextButton(onClick = { finishing = false }) { Text("Keep going") }
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { finishing = false }) { Text("Keep going") }
             }
         },
     )
@@ -277,15 +277,13 @@ private fun ExerciseCard(
                     color = if (complete) FormColors.Positive else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The done badge pops in with the expressive spring (and out again if a set is unchecked).
-            AnimatedVisibility(complete,
-                enter = androidx.compose.animation.scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + androidx.compose.animation.fadeOut()) {
+            AnimatedVisibility(complete, enter = popIn(), exit = popOut()) {
                 Box(
                     Modifier.size(32.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(FormColors.Positive),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Check, "Done", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.surface) }
             }
-            if (skipped) TextButton(onClick = { vm.toggleSkip(id) }) { Text("Restore") }
+            if (skipped) TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { vm.toggleSkip(id) }) { Text("Restore") }
         }
         // Sets and the Skip / Details row open and close together (the row used to pop in under the growing sets).
         AnimatedVisibility(open && !skipped,
@@ -296,16 +294,16 @@ private fun ExerciseCard(
                     SetHeader(item, units.weight, units.distance)
                     rows.forEachIndexed { i, row -> SetRowView(vm, id, i, row, item, units.weight, units.distance) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { vm.addSet(id) }) { Icon(Icons.Rounded.Add, null); Text("Set") }
-                        TextButton(onClick = { vm.removeSet(id) }, enabled = rows.size > 1 && rows.any { !it.done }) { Icon(Icons.Rounded.Remove, null); Text("Set") }
+                        TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { vm.addSet(id) }) { Icon(Icons.Rounded.Add, null); Text("Set") }
+                        TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { vm.removeSet(id) }, enabled = rows.size > 1 && rows.any { !it.done }) { Icon(Icons.Rounded.Remove, null); Text("Set") }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { nav.push(Route.Library(Pick.Replace(id))) }) { Icon(Icons.Rounded.SwapHoriz, "Replace exercise") }
+                        IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = { nav.push(Route.Library(Pick.Replace(id))) }) { Icon(Icons.Rounded.SwapHoriz, "Replace exercise") }
                     }
                 }
                 Row(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)) {
                     // Once a set is logged the exercise has started; skipping would hide logged work.
-                    TextButton(onClick = { vm.toggleSkip(id) }, enabled = rows.none { it.done }) { Text("Skip") }
-                    TextButton(onClick = { nav.push(Route.Detail(id)) }) { Text("Details") }
+                    TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { vm.toggleSkip(id) }, enabled = rows.none { it.done }) { Text("Skip") }
+                    TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { nav.push(Route.Detail(id)) }) { Text("Details") }
                 }
             }
         }
@@ -398,11 +396,11 @@ private fun WorkoutBar(vm: FormStore, w: ActiveWorkout, now: () -> Long, modifie
         contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
     ) {
         run {
-            IconButton(onClick = onAdd) { Icon(Icons.Rounded.Add, "Add exercise") }
-            IconButton(onClick = vm::togglePause) {
+            IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = onAdd) { Icon(Icons.Rounded.Add, "Add exercise") }
+            IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = vm::togglePause) {
                 Icon(if (w.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (w.paused) "Resume" else "Pause")
             }
-            IconButton(onClick = onFinish) { Icon(Icons.Rounded.Flag, "Finish workout") }
+            IconButton(shapes = androidx.compose.material3.IconButtonDefaults.shapes(), onClick = onFinish) { Icon(Icons.Rounded.Flag, "Finish workout") }
             androidx.compose.material3.Surface(
                 onClick = onTimer, shape = androidx.compose.foundation.shape.CircleShape,
                 color = if (clock.counting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,

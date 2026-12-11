@@ -189,9 +189,11 @@ private fun TargetItem(vm: FormStore, index: Int, count: Int, key: String, name:
             Text(if (custom) "Custom · calculated ${jsRound(calculated)} $unit" else "Auto, from your body and goal", Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.animation.AnimatedVisibility(custom,
-                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandHorizontally(),
-                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkHorizontally()) {
-                TextButton(onClick = { set(null) }) { Text("Use calculated") }
+                enter = androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                    androidx.compose.animation.expandHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                exit = androidx.compose.animation.fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                    androidx.compose.animation.shrinkHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+                TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { set(null) }) { Text("Use calculated") }
             }
         }
     })
@@ -348,7 +350,7 @@ private fun AboutItems() {
             supporting = { Text("Source code, releases and issues") }, trailing = external) { Text("GitHub") }
         GroupedItem(2, 3, onClick = { open(com.thehhr.form.data.Updates.DONATE) },
             supporting = { Text("Support development") }, trailing = external) { Text("Donate") }
-        androidx.compose.material3.TextButton(onClick = { open("https://github.com/TheHHR") }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
+        androidx.compose.material3.TextButton(shapes = androidx.compose.material3.ButtonDefaults.shapes(), onClick = { open("https://github.com/TheHHR") }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
             Text("Made by TheHHR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
