@@ -78,6 +78,9 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
     var med by remember { mutableStateOf<Medication?>(null) } // likewise
     var habit by remember { mutableStateOf<Habit?>(null) }
     val today = java.time.LocalDate.now()
+    var cycleOn by remember { mutableStateOf(vm.device.cycleEnabled) }
+    var pickingPeriod by remember { mutableStateOf(false) }
+    val cycle = remember(health) { HealthLogic.cycle(health.periodStarts, today) }
     val sleep = remember(health) { HealthTrends.sleep(health) }
     val heart = remember(health) { HealthTrends.resting(health) }
     val mood = remember(health) { HealthTrends.mood(health) }
@@ -178,6 +181,24 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
                 ) { Text(s.area, style = MaterialTheme.typography.titleSmall) }
             }
             if (symptoms.isEmpty()) item(key = "sym-empty") { EmptyNote("Nothing logged. Log a pain or niggle to keep track of it.") }
+
+            // Off by default: the switch is the whole section until it's turned on.
+            item(key = "cycle-title") { SectionTitle("Cycle") { if (cycleOn) TextButton(onClick = { pickingPeriod = true }) { Text("Log period") } } }
+            item(key = "cycle-switch") {
+                GroupedItem(0, 1, onClick = { cycleOn = !cycleOn; vm.device.cycleEnabled = cycleOn },
+                    supporting = { Text("Period start dates and the expected next one. Saved to health.md.") },
+                    trailing = { androidx.compose.material3.Switch(cycleOn, onCheckedChange = null) }) { Text("Cycle tracking") }
+            }
+            if (cycleOn && cycle != null) item(key = "cycle-now") { CycleCard(cycle, Modifier.padding(top = 12.dp)) }
+            if (cycleOn) {
+                val recent = health.periodStarts.reversed().take(6)
+                itemsIndexed(recent, key = { _, d -> "p-$d" }) { i, d ->
+                    GroupedItem(i, recent.size, modifier = Modifier.animateItem().padding(top = if (i == 0) 12.dp else 0.dp),
+                        trailing = { IconButton(onClick = { vm.deletePeriodStart(d) }) { Icon(Icons.Rounded.Close, "Remove ${displayDate(d)}") } },
+                    ) { Text("Period started ${displayDate(d)}", style = MaterialTheme.typography.titleSmall) }
+                }
+                if (recent.isEmpty()) item(key = "cycle-empty") { EmptyNote("Log when your last period started; two or more make the prediction yours.") }
+            }
         }
     }
     if (checkingIn) CheckInSheet(vm, vm.todayKey) { checkingIn = false }
@@ -185,6 +206,7 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
     if (loggingBp) BloodPressureSheet(vm) { loggingBp = false }
     symptom?.let { s -> SymptomSheet(vm, s) { symptom = null } }
     med?.let { m -> MedicationSheet(vm, m) { med = null } }
+    if (pickingPeriod) PastDateDialog(today, { pickingPeriod = false }) { vm.logPeriodStart(it.toString()); pickingPeriod = false }
     habit?.let { x -> HabitSheet(vm, x) { habit = null } }
 }
 
@@ -245,6 +267,26 @@ private fun HabitSheet(vm: FormStore, x: Habit, onDismiss: () -> Unit) {
             }
             if (editing) TextButton(onClick = { close { vm.deleteHabit(x.id) } }, modifier = Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete habit") }
+        }
+    }
+}
+
+/** Today's place in the cycle: the day and phase, then the next expected start (or how late it is). */
+@Composable
+fun CycleCard(c: HealthLogic.CycleInfo, modifier: Modifier = Modifier) {
+    val until = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), c.nextStart).toInt()
+    Card(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(c.phase, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
+            Text("Day ${c.day}", style = MaterialTheme.typography.headlineSmallEmphasized)
+            Text(when {
+                until > 1 -> "Next period around ${displayDate(c.nextStart.toString())}, in $until days"
+                until == 1 -> "Next period expected tomorrow"
+                until == 0 -> "Next period expected today"
+                else -> "Period ${-until} day${if (until == -1) "" else "s"} later than expected"
+            }, style = MaterialTheme.typography.bodyMedium)
+            Text(if (c.cycles == 0) "Assumes a 28-day cycle until two periods are logged." else "${c.length}-day cycle, from your last ${c.cycles} cycle${if (c.cycles == 1) "" else "s"}. An estimate, not birth control.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

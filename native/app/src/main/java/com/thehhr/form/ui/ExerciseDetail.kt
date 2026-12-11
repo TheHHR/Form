@@ -339,26 +339,7 @@ private fun LogProgressSheet(vm: FormStore, e: Exercise, editing: ProgressLog? =
         }
     }
 
-    if (pickingDate) {
-        val todayUtc = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtc // no future logs, as the web app
-            },
-        )
-        DatePickerDialog(
-            onDismissRequest = { pickingDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    // DatePicker speaks UTC midnight; reading it in the local zone would shift west-of-UTC users a day back.
-                    state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                    pickingDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
-        ) { DatePicker(state) }
-    }
+    if (pickingDate) PastDateDialog(date, { pickingDate = false }) { date = it; pickingDate = false } // no future logs, as the web app
 }
 
 /** Edit one exercise's tags: remove chips, type a new one, or reuse a tag from other exercises. */

@@ -538,7 +538,7 @@ class VaultFormat(private val catalog: Catalog) {
     // ---------------------------------------------------------------- health (health.md)
 
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
-    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log")
+    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle")
     private val clock = Regex("^\\d{2}:\\d{2}$")
 
     /** Free text inside a "·"-separated health line: one line, no "·" (it would split the fields). */
@@ -555,6 +555,7 @@ class VaultFormat(private val catalog: Catalog) {
         val doses = mutableListOf<DoseLog>()
         val habits = mutableListOf<Habit>()
         val habitDays = LinkedHashMap<String, Set<String>>()
+        val periods = mutableListOf<String>()
         val extra = mutableListOf<String>()
         var section = ""
         var day: String? = null
@@ -588,6 +589,10 @@ class VaultFormat(private val catalog: Catalog) {
                     "times" -> cur.copy(times = value.split(",").map { it.trim() }.filter { clock.matches(it) }.distinct().sorted())
                     else -> cur.copy(since = value.trim().takeIf { isValidDate(it) })
                 }
+                continue
+            }
+            if (section == "cycle") {
+                Regex("^period starts\\s+(\\d{4}-\\d{2}-\\d{2})").find(text1)?.groupValues?.get(1)?.takeIf { isValidDate(it) }?.let { periods += it }
                 continue
             }
             if (section == "doses" || section == "habit log") {
@@ -655,7 +660,8 @@ class VaultFormat(private val catalog: Catalog) {
         fun fill(id: String, name: String) = id.ifEmpty { cleanId(name.lowercase().replace(' ', '-')).ifEmpty { "x" } }
         return HealthLog(recovery, workouts, body, checkins, bp, symptoms,
             meds.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, doses,
-            habits.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, habitDays.filterValues { it.isNotEmpty() }, extra)
+            habits.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, habitDays.filterValues { it.isNotEmpty() },
+            periods.distinct().sorted(), extra)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -760,6 +766,11 @@ class VaultFormat(private val catalog: Catalog) {
         if (ticked.isNotEmpty()) {
             lines.add("## Habit log"); lines.add("")
             for (date in ticked.keys.sorted()) lines.add("- $date · " + ticked.getValue(date).sorted().joinToString(" · "))
+            lines.add("")
+        }
+        if (h.periodStarts.isNotEmpty()) {
+            lines.add("## Cycle"); lines.add("")
+            h.periodStarts.distinct().sorted().forEach { lines.add("- period starts $it") }
             lines.add("")
         }
         // Sections from a newer Form go back as they came, with a blank line before each heading.

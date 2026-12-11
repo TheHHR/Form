@@ -93,6 +93,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import com.thehhr.form.data.HealthLogic
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -452,6 +453,10 @@ private fun HealthCard(vm: FormStore, nav: Nav, date: String) {
 @Composable
 private fun HealthToday(vm: FormStore, date: String) {
     val h = vm.data.health
+    // Cycle (opt-in): today's day and phase, from the last logged start.
+    if (vm.device.cycleEnabled && date == vm.todayKey) HealthLogic.cycle(h.periodStarts, LocalDate.parse(date))?.let { c ->
+        DayRow(Icons.Rounded.CalendarMonth, "Cycle day ${c.day}", "${c.phase} · next ~${displayDate(c.nextStart.toString())}") {}
+    }
     HealthLogic.dosesOn(h.medications, h.doses, date).forEach { d ->
         val log = d.log
         DayRow(Icons.Rounded.Medication, "${d.med.name} · ${d.time}",

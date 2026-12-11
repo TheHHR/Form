@@ -40,6 +40,29 @@ object HealthLogic {
         return n
     }
 
+    /**
+     * Where a cycle stands on [today]: day of cycle, its expected length (the mean of the last six cycles between 21 and 45
+     * days, else 28), the next expected start (in the past when late) and a phase estimate. Null with no start logged.
+     */
+    data class CycleInfo(val day: Int, val length: Int, val nextStart: java.time.LocalDate, val phase: String, val cycles: Int)
+
+    fun cycle(starts: List<String>, today: java.time.LocalDate): CycleInfo? {
+        val s = starts.mapNotNull { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }.filter { !it.isAfter(today) }.distinct().sorted()
+        val last = s.lastOrNull() ?: return null
+        val gaps = s.zipWithNext { a, b -> java.time.temporal.ChronoUnit.DAYS.between(a, b).toInt() }.filter { it in 21..45 }.takeLast(6)
+        val length = if (gaps.isEmpty()) 28 else Math.round(gaps.average()).toInt()
+        val day = java.time.temporal.ChronoUnit.DAYS.between(last, today).toInt() + 1
+        val ovulation = length - 14
+        val phase = when {
+            day <= 5 -> "Period"
+            day < ovulation - 1 -> "Follicular"
+            day <= ovulation + 1 -> "Fertile window"
+            day <= length -> "Luteal"
+            else -> "Late"
+        }
+        return CycleInfo(day, length, last.plusDays(length.toLong()), phase, gaps.size)
+    }
+
     /** "08:30" -> 510 (minutes after midnight). */
     fun minutes(hhmm: String): Int = hhmm.substringBefore(':').toInt() * 60 + hhmm.substringAfter(':').toInt()
 

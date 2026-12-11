@@ -152,6 +152,8 @@ data class HealthLog(
     val habits: List<Habit> = emptyList(),
     /** Habit ids done on each date. */
     val habitDays: Map<String, Set<String>> = emptyMap(),
+    /** Cycle tracking (opt-in): the dates periods started, oldest first. */
+    val periodStarts: List<String> = emptyList(),
     /** "## " sections this build doesn't know (written by a newer Form), kept line for line so a rewrite never drops them. */
     val extra: List<String> = emptyList(),
 )

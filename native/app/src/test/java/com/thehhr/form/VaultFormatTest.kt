@@ -113,17 +113,23 @@ class VaultFormatTest {
     }
 
     @Test fun healthRoundTripsAndKeepsSectionsItDoesNotKnow() {
-        // "Medication" and "Cycle" stand in for sections a newer Form writes: an older build rewriting the file must keep them.
-        val text = "# Health\n\n## Medication\n\n### Vitamin D\n- id: med-1\n- times: 08:00\n\n## Recovery\n\n### 2026-12-03\n" +
-            "- sleep 7h 20m · bed 23:40 · wake 07:00\n- resting hr 54 bpm\n\n## Cycle\n\n- period starts 2026-11-20\n"
+        // "Allergies" and "Vaccines" stand in for sections a newer Form writes: an older build rewriting the file must keep them.
+        val text = "# Health\n\n## Allergies\n\n### Peanuts\n- id: a1\n- severity: high\n\n## Recovery\n\n### 2026-12-03\n" +
+            "- sleep 7h 20m · bed 23:40 · wake 07:00\n- resting hr 54 bpm\n\n## Vaccines\n\n- tetanus 2026-11-20\n"
         val h = format.parseHealth(text)
         assertEquals(440, h.recovery["2026-12-03"]?.sleepMin)
         assertEquals(54, h.recovery["2026-12-03"]?.restingHr)
         val out = format.writeHealth(h)
-        assertTrue(out.contains("## Medication\n\n### Vitamin D\n- id: med-1\n- times: 08:00"))
-        assertTrue(out.contains("## Cycle\n- period starts 2026-11-20"))
+        assertTrue(out.contains("## Allergies\n\n### Peanuts\n- id: a1\n- severity: high"))
+        assertTrue(out.contains("## Vaccines\n- tetanus 2026-11-20"))
         assertEquals(out, format.writeHealth(format.parseHealth(out))) // stable on a second pass
         assertEquals(h.recovery, format.parseHealth(out).recovery)
+    }
+
+    @Test fun cycleStartsRoundTrip() {
+        val h = format.parseHealth("## Cycle\n\n- period starts 2026-11-20\n- period starts 2026-10-23\n- period starts not-a-date\n")
+        assertEquals(listOf("2026-10-23", "2026-11-20"), h.periodStarts)
+        assertEquals(h, format.parseHealth(format.writeHealth(h)))
     }
 
     @Test fun healthEntriesRoundTripInThe4130Format() {

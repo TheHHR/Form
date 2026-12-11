@@ -485,6 +485,29 @@ fun PeriodNav(label: String, what: String, onPrev: () -> Unit, onNext: () -> Uni
     }
 }
 
+/** M3 date picker dialog limited to today and earlier. */
+@Composable
+fun PastDateDialog(initial: java.time.LocalDate, onDismiss: () -> Unit, onPick: (java.time.LocalDate) -> Unit) {
+    val utc = java.time.ZoneOffset.UTC
+    val todayUtc = java.time.LocalDate.now().atStartOfDay(utc).toInstant().toEpochMilli()
+    val state = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = initial.atStartOfDay(utc).toInstant().toEpochMilli(),
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= todayUtc
+        },
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                // DatePicker speaks UTC midnight; reading it in the local zone would shift west-of-UTC users a day back.
+                state.selectedDateMillis?.let { onPick(java.time.Instant.ofEpochMilli(it).atZone(utc).toLocalDate()) } ?: onDismiss()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) { androidx.compose.material3.DatePicker(state) }
+}
+
 /** M3 time picker dialog: clock dial, or type the time (toggle at the bottom left). [onSet] gets minutes after midnight. */
 @Composable
 fun TimeDialog(initialMinutes: Int, onDismiss: () -> Unit, onSet: (Int) -> Unit) {

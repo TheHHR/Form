@@ -54,4 +54,19 @@ class HealthLogicTest {
         assertEquals(0, HealthLogic.streak("r", days, LocalDate.parse("2026-12-08")))
         assertEquals(510, HealthLogic.minutes("08:30"))
     }
+
+    @Test fun cycleAveragesRecentCyclesAndPredictsTheNext() {
+        val starts = listOf("2026-09-01", "2026-09-30", "2026-10-29", "2026-11-28") // 29, 29, 30 days
+        val c = HealthLogic.cycle(starts, LocalDate.parse("2026-12-03"))!!
+        assertEquals(29, c.length)
+        assertEquals(6, c.day)
+        assertEquals(LocalDate.parse("2026-12-27"), c.nextStart)
+        assertEquals("Follicular", c.phase)
+        assertEquals(3, c.cycles)
+        // One start only: assume 28 days. A 60-day gap (a missed log) isn't counted.
+        assertEquals(28, HealthLogic.cycle(listOf("2026-12-01"), LocalDate.parse("2026-12-02"))!!.length)
+        assertEquals(0, HealthLogic.cycle(listOf("2026-09-01", "2026-10-31"), LocalDate.parse("2026-11-02"))!!.cycles)
+        assertEquals("Late", HealthLogic.cycle(listOf("2026-11-01"), LocalDate.parse("2026-12-02"))!!.phase)
+        assertEquals(null, HealthLogic.cycle(emptyList(), LocalDate.parse("2026-12-02")))
+    }
 }

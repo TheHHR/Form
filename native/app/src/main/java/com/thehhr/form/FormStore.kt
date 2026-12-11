@@ -538,6 +538,14 @@ class FormStore private constructor(val app: Application) {
             habitDays = d.health.habitDays.mapValues { it.value - id }.filterValues { it.isNotEmpty() }))
     }
 
+    fun logPeriodStart(date: String) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(periodStarts = (d.health.periodStarts + date).distinct().sorted()))
+    }
+
+    fun deletePeriodStart(date: String) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(periodStarts = d.health.periodStarts - date))
+    }
+
     fun toggleHabit(date: String, id: String) = update(VaultFile.Health) { d ->
         val done = d.health.habitDays[date].orEmpty()
         val next = if (id in done) done - id else done + id
