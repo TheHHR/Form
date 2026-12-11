@@ -16,6 +16,10 @@ import com.thehhr.form.data.MealEntry
 import com.thehhr.form.data.Prefs
 import com.thehhr.form.data.Profile
 import com.thehhr.form.data.RecoveryDay
+import com.thehhr.form.data.BodyDay
+import com.thehhr.form.data.CheckIn
+import com.thehhr.form.data.BloodPressure
+import com.thehhr.form.data.Symptom
 import com.thehhr.form.data.WorkoutHeart
 import com.thehhr.form.data.WorkoutSummary
 import com.thehhr.form.data.ProgressLog
@@ -471,6 +475,33 @@ class FormStore private constructor(val app: Application) {
     }
     fun saveWorkoutHeart(key: String, w: WorkoutHeart) = update(VaultFile.Health) { d ->
         d.copy(health = d.health.copy(workouts = d.health.workouts + (key to w)))
+    }
+
+    /** One date's measurements (all fields; nulls were not measured). Today's weight also becomes the profile weight. */
+    fun saveBody(date: String, b: BodyDay) = update(VaultFile.Health, VaultFile.Config) { d ->
+        val empty = listOfNotNull(b.weight, b.waist, b.chest, b.arms, b.bodyFat).isEmpty()
+        val health = d.health.copy(body = if (empty) d.health.body - date else d.health.body + (date to b))
+        val weight = b.weight?.takeIf { date == todayKey }
+        d.copy(health = health, profile = if (weight != null) d.profile.copy(currentWeight = weight) else d.profile)
+    }
+
+    fun saveCheckIn(date: String, c: CheckIn) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(checkins = d.health.checkins + (date to c.copy(note = c.note.trim().take(200)))))
+    }
+
+    fun saveBloodPressure(date: String, bp: BloodPressure) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(bloodPressure = d.health.bloodPressure + (date to bp)))
+    }
+
+    /** Adds a symptom (empty id) or replaces the one with the same id. */
+    fun saveSymptom(s: Symptom) = update(VaultFile.Health) { d ->
+        val clean = s.copy(id = s.id.ifEmpty { "s${System.currentTimeMillis()}" }, area = s.area.trim().take(30).ifEmpty { "Other" }, note = s.note.trim().take(200))
+        val list = d.health.symptoms
+        d.copy(health = d.health.copy(symptoms = if (list.any { it.id == clean.id }) list.map { if (it.id == clean.id) clean else it } else list + clean))
+    }
+
+    fun deleteSymptom(id: String) = update(VaultFile.Health) { d ->
+        d.copy(health = d.health.copy(symptoms = d.health.symptoms.filter { it.id != id }))
     }
 
 

@@ -538,11 +538,18 @@ class VaultFormat(private val catalog: Catalog) {
     // ---------------------------------------------------------------- health (health.md)
 
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
-    private val HEALTH_SECTIONS = setOf("recovery", "workouts")
+    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms")
+
+    /** Free text inside a "·"-separated health line: one line, no "·" (it would split the fields). */
+    private fun healthText(s: String, max: Int) = sanitizeVaultName(s).replace("·", "-").take(max).trim()
 
     fun parseHealth(text: String?): HealthLog {
         val recovery = LinkedHashMap<String, RecoveryDay>()
         val workouts = LinkedHashMap<String, WorkoutHeart>()
+        val body = LinkedHashMap<String, BodyDay>()
+        val checkins = LinkedHashMap<String, CheckIn>()
+        val bp = LinkedHashMap<String, BloodPressure>()
+        val symptoms = mutableListOf<Symptom>()
         val extra = mutableListOf<String>()
         var section = ""
         var day: String? = null
@@ -560,6 +567,36 @@ class VaultFormat(private val catalog: Catalog) {
                 continue
             }
             val text1 = stripImportDash(line)
+            // One line per entry: "2026-12-05 · weight 74.2 · waist 82", "2026-12-05 · mood 4 · energy 3 · note …",
+            // "2026-12-05 · 120/80 mmHg · pulse 62", "2026-12-05 · id s1 · Knee · severity 2 · resolved · note …".
+            if (section == "body" || section == "check-ins" || section == "blood pressure" || section == "symptoms") {
+                val parts = text1.split("·").map { it.trim() }
+                val date = parts.first().takeIf { isValidDate(it) } ?: continue
+                val note = text1.substringAfter(" · note ", "").trim()
+                val fields = parts.drop(1).associate { p -> p.substringBefore(" ") to p.substringAfter(" ", "") }
+                when (section) {
+                    "body" -> {
+                        fun num(k: String) = fields[k]?.toDoubleOrNull()?.takeIf { it > 0 && it < 1000 }
+                        body[date] = BodyDay(num("weight"), num("waist"), num("chest"), num("arms"), num("bodyfat"))
+                    }
+                    "check-ins" -> {
+                        val mood = fields["mood"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
+                        val energy = fields["energy"]?.toIntOrNull()?.takeIf { it in 1..5 } ?: continue
+                        checkins[date] = CheckIn(mood, energy, note)
+                    }
+                    "blood pressure" -> {
+                        val m = Regex("^(\\d{2,3})/(\\d{2,3})").find(parts.getOrNull(1).orEmpty()) ?: continue
+                        bp[date] = BloodPressure(m.groupValues[1].toInt(), m.groupValues[2].toInt(), fields["pulse"]?.toIntOrNull()?.takeIf { it in 20..250 })
+                    }
+                    else -> {
+                        val id = fields["id"]?.let(::cleanId)?.takeIf { it.isNotEmpty() } ?: continue
+                        val sev = fields["severity"]?.toIntOrNull()?.takeIf { it in 1..3 } ?: continue
+                        val area = parts.getOrNull(2)?.takeIf { !it.startsWith("severity ") }.orEmpty().ifEmpty { "Other" }
+                        symptoms += Symptom(id, date, area, sev, fields["exercise"]?.let(::cleanId), note, parts.contains("resolved"))
+                    }
+                }
+                continue
+            }
             val d = day ?: continue
             when (section) {
                 "recovery" -> {
@@ -584,7 +621,7 @@ class VaultFormat(private val catalog: Catalog) {
                 }
             }
         }
-        return HealthLog(recovery, workouts, extra)
+        return HealthLog(recovery, workouts, body, checkins, bp, symptoms, extra)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -614,6 +651,50 @@ class VaultFormat(private val catalog: Catalog) {
                 if (w.zoneMin.isNotEmpty()) lines.add("- zones ${w.zoneMin.joinToString(" / ")} min")
                 lines.add("")
             }
+        }
+        val bodyDays = h.body.filterValues { listOfNotNull(it.weight, it.waist, it.chest, it.arms, it.bodyFat).isNotEmpty() }
+        if (bodyDays.isNotEmpty()) {
+            lines.add("## Body"); lines.add("")
+            for (date in bodyDays.keys.sorted()) {
+                val b = bodyDays.getValue(date)
+                val parts = mutableListOf(date)
+                b.weight?.let { parts += "weight ${jsNum(it)}" }
+                b.waist?.let { parts += "waist ${jsNum(it)}" }
+                b.chest?.let { parts += "chest ${jsNum(it)}" }
+                b.arms?.let { parts += "arms ${jsNum(it)}" }
+                b.bodyFat?.let { parts += "bodyfat ${jsNum(it)}" }
+                lines.add("- " + parts.joinToString(" · "))
+            }
+            lines.add("")
+        }
+        if (h.checkins.isNotEmpty()) {
+            lines.add("## Check-ins"); lines.add("")
+            for (date in h.checkins.keys.sorted()) {
+                val c = h.checkins.getValue(date)
+                val note = healthText(c.note, 200)
+                lines.add("- $date · mood ${c.mood} · energy ${c.energy}" + if (note.isNotEmpty()) " · note $note" else "")
+            }
+            lines.add("")
+        }
+        if (h.bloodPressure.isNotEmpty()) {
+            lines.add("## Blood pressure"); lines.add("")
+            for (date in h.bloodPressure.keys.sorted()) {
+                val b = h.bloodPressure.getValue(date)
+                lines.add("- $date · ${b.systolic}/${b.diastolic} mmHg" + (b.pulse?.let { " · pulse $it" } ?: ""))
+            }
+            lines.add("")
+        }
+        if (h.symptoms.isNotEmpty()) {
+            lines.add("## Symptoms"); lines.add("")
+            for (s in h.symptoms.sortedBy { it.date }) {
+                val parts = mutableListOf(s.date, "id ${s.id}", healthText(s.area, 30).ifEmpty { "Other" }, "severity ${s.severity}")
+                s.exerciseId?.let { parts += "exercise $it" }
+                if (s.resolved) parts += "resolved"
+                val note = healthText(s.note, 200)
+                if (note.isNotEmpty()) parts += "note $note" // last: everything after " · note " is the note
+                lines.add("- " + parts.joinToString(" · "))
+            }
+            lines.add("")
         }
         // Sections from a newer Form go back as they came, with a blank line before each heading.
         for (l in h.extra) { if (l.startsWith("#") && lines.lastOrNull() != "") lines.add(""); lines.add(l) }

@@ -118,10 +118,26 @@ data class RecoveryDay(val sleepMin: Int? = null, val bedtime: String? = null, v
 /** Heart rate across one finished workout (health.md). zoneMin: minutes in each zone, 50-60% up to 90%+ of max heart rate. */
 data class WorkoutHeart(val avg: Int, val peak: Int, val zoneMin: List<Int> = emptyList())
 
-/** health.md: recovery keyed by date (yyyy-MM-dd), workouts keyed by start (yyyy-MM-dd HH:mm). */
+/** Body measurements for one date, in display units (weight in the profile's unit, lengths in cm or in). Null: not measured. */
+data class BodyDay(val weight: Double? = null, val waist: Double? = null, val chest: Double? = null, val arms: Double? = null, val bodyFat: Double? = null)
+
+/** Daily check-in: mood and energy from 1 (low) to 5 (high), with an optional note. */
+data class CheckIn(val mood: Int, val energy: Int, val note: String = "")
+
+/** Blood pressure in mmHg and the pulse taken with it: the day's latest reading. */
+data class BloodPressure(val systolic: Int, val diastolic: Int, val pulse: Int? = null)
+
+/** A symptom: body area, severity 1 (mild) to 3 (severe), an optional note; resolved once it's gone. */
+data class Symptom(val id: String, val date: String, val area: String, val severity: Int, val exerciseId: String? = null, val note: String = "", val resolved: Boolean = false)
+
+/** health.md: recovery keyed by date (yyyy-MM-dd), workouts keyed by start (yyyy-MM-dd HH:mm), the rest by date or id. */
 data class HealthLog(
     val recovery: Map<String, RecoveryDay> = emptyMap(),
     val workouts: Map<String, WorkoutHeart> = emptyMap(),
+    val body: Map<String, BodyDay> = emptyMap(),
+    val checkins: Map<String, CheckIn> = emptyMap(),
+    val bloodPressure: Map<String, BloodPressure> = emptyMap(),
+    val symptoms: List<Symptom> = emptyList(),
     /** "## " sections this build doesn't know (written by a newer Form), kept line for line so a rewrite never drops them. */
     val extra: List<String> = emptyList(),
 )

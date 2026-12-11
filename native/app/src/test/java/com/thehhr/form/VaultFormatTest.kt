@@ -126,6 +126,28 @@ class VaultFormatTest {
         assertEquals(h.recovery, format.parseHealth(out).recovery)
     }
 
+    @Test fun healthEntriesRoundTripInThe4130Format() {
+        // Lines as 4.1.30 wrote them, plus a pulse and a note with odd characters.
+        val text = "# Health\n\n## Body\n\n- 2026-12-05 · weight 74.2 · waist 82 · bodyfat 18.5\n\n## Check-ins\n\n" +
+            "- 2026-12-05 · mood 4 · energy 2 · note slept badly, coffee x2\n\n## Blood pressure\n\n- 2026-12-05 · 128/82 mmHg · pulse 61\n" +
+            "- 2026-12-04 · 118/76 mmHg\n\n## Symptoms\n\n- 2026-12-03 · id s1 · Knee · severity 2 · resolved · note sore after squats\n"
+        val h = format.parseHealth(text)
+        assertEquals(74.2, h.body["2026-12-05"]?.weight)
+        assertEquals(null, h.body["2026-12-05"]?.chest)
+        assertEquals(18.5, h.body["2026-12-05"]?.bodyFat)
+        assertEquals(com.thehhr.form.data.CheckIn(4, 2, "slept badly, coffee x2"), h.checkins["2026-12-05"])
+        assertEquals(com.thehhr.form.data.BloodPressure(128, 82, 61), h.bloodPressure["2026-12-05"])
+        assertEquals(com.thehhr.form.data.BloodPressure(118, 76), h.bloodPressure["2026-12-04"])
+        assertEquals(com.thehhr.form.data.Symptom("s1", "2026-12-03", "Knee", 2, null, "sore after squats", true), h.symptoms.single())
+        val out = format.writeHealth(h)
+        assertEquals(h.copy(extra = emptyList()), format.parseHealth(out).copy(extra = emptyList()))
+        assertTrue(h.extra.isEmpty())
+        // A "·" typed in a note or area can't split the line into fake fields.
+        val odd = h.copy(symptoms = listOf(h.symptoms.single().copy(area = "Lower · back", note = "worse · mornings")))
+        assertEquals("Lower - back", format.parseHealth(format.writeHealth(odd)).symptoms.single().area)
+        assertEquals("worse - mornings", format.parseHealth(format.writeHealth(odd)).symptoms.single().note)
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

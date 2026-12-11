@@ -1,48 +1,97 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package com.thehhr.form.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.thehhr.form.FormStore
+import com.thehhr.form.data.BloodPressure
+import com.thehhr.form.data.BodyDay
+import com.thehhr.form.data.CheckIn
 import com.thehhr.form.data.HealthLog
+import com.thehhr.form.data.HealthLogic
+import com.thehhr.form.data.Symptom
 import com.thehhr.form.data.WorkoutLogic
+import com.thehhr.form.data.jsNumber
 
-/** Health: sleep and resting heart rate from Health Connect, as trends over the last weeks. Opened from Home's Health card. */
+/**
+ * Health, opened from Home's Health card: sleep and resting heart rate from Health Connect, mood and energy, body
+ * measurements, blood pressure and symptoms. Each section shows its trend or latest entries and logs from a sheet.
+ */
 @Composable
 fun HealthScreen(vm: FormStore, nav: Nav) {
     val health = vm.data.health
+    val units = vm.data.prefs.units
+    val length = lengthUnit(vm)
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val sleep = remember(health) { Recovery.sleepTrend(health) }
-    val heart = remember(health) { Recovery.restingTrend(health) }
+    var checkingIn by remember { mutableStateOf(false) }
+    var measuring by remember { mutableStateOf(false) }
+    var loggingBp by remember { mutableStateOf(false) }
+    var symptom by remember { mutableStateOf<Symptom?>(null) } // an empty id adds a new one
+    val sleep = remember(health) { HealthTrends.sleep(health) }
+    val heart = remember(health) { HealthTrends.resting(health) }
+    val mood = remember(health) { HealthTrends.mood(health) }
+    val weight = remember(health, units) { HealthTrends.body(health, "Weight", units.weight) { it.weight } }
+    val measures = remember(health, length) {
+        listOf(
+            HealthTrends.body(health, "Waist", length) { it.waist } to true,
+            HealthTrends.body(health, "Chest", length) { it.chest } to false,
+            HealthTrends.body(health, "Arms", length) { it.arms } to false,
+            HealthTrends.body(health, "Body fat", "%") { it.bodyFat } to true,
+        ).filter { it.first.points.isNotEmpty() }
+    }
+    val readings = remember(health) { health.bloodPressure.toSortedMap().entries.reversed().take(7) }
+    val symptoms = remember(health) { health.symptoms.sortedWith(compareBy<Symptom> { it.resolved }.thenByDescending { it.date }).take(12) }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = { FormTopBar("Health", scroll, onBack = nav::pop) },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { SectionTitle("Sleep & recovery") }
-            if (!vm.device.recoveryEnabled) item {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
+            item(key = "sleep-title") { SectionTitle("Sleep & recovery") }
+            if (!vm.device.recoveryEnabled) item(key = "sleep-setup") {
                 Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -52,23 +101,240 @@ fun HealthScreen(vm: FormStore, nav: Nav) {
                     }
                 }
             }
-            if (sleep.points.size >= 2) item { TrendCard(sleep) }
-            if (heart.points.size >= 2) item { TrendCard(heart, lowerIsBetter = true) }
-            if (vm.device.recoveryEnabled && sleep.points.size < 2 && heart.points.size < 2) item {
+            if (sleep.points.size >= 2) item(key = "sleep") { TrendCard(sleep, Modifier.padding(bottom = 12.dp)) }
+            if (heart.points.size >= 2) item(key = "heart") { TrendCard(heart, Modifier.padding(bottom = 12.dp), lowerIsBetter = true) }
+            if (vm.device.recoveryEnabled && sleep.points.size < 2 && heart.points.size < 2) item(key = "sleep-empty") {
                 EmptyNote("Charts appear after two nights synced from Health Connect.")
+            }
+
+            item(key = "mood-title") { SectionTitle("Mood & energy") { TextButton(onClick = { checkingIn = true }) { Text("Check in") } } }
+            if (mood.points.size >= 2) item(key = "mood") { TrendCard(mood) }
+            else item(key = "mood-empty") { EmptyNote("Check in from Home or here; your mood shows as a trend after two days.") }
+
+            item(key = "body-title") { SectionTitle("Body") { TextButton(onClick = { measuring = true }) { Text("Log") } } }
+            if (weight.points.size >= 2) item(key = "weight") { TrendCard(weight, Modifier.padding(bottom = 12.dp)) }
+            itemsIndexed(measures, key = { _, m -> "m-${m.first.label}" }) { i, (t, lowerIsBetter) ->
+                val first = t.points.first(); val last = t.points.last()
+                GroupedItem(i, measures.size, supporting = { Text("${num(last.second)} ${t.unit} · ${displayDate(last.first)}") },
+                    trailing = if (t.points.size >= 2) ({ ChangeChip(last.second - first.second, t.unit, lowerIsBetter) }) else null,
+                ) { Text(t.label, style = MaterialTheme.typography.titleSmall) }
+            }
+            if (weight.points.size < 2 && measures.isEmpty()) item(key = "body-empty") { EmptyNote("Log your weight and measurements to see them change.") }
+
+            item(key = "bp-title") { SectionTitle("Blood pressure") { TextButton(onClick = { loggingBp = true }) { Text("Log") } } }
+            itemsIndexed(readings, key = { _, r -> "bp-${r.key}" }) { i, (date, bp) ->
+                val cat = HealthLogic.bpCategory(bp.systolic, bp.diastolic)
+                GroupedItem(i, readings.size,
+                    supporting = { Text(displayDate(date) + (bp.pulse?.let { " · pulse $it" } ?: "") + if (cat.level == 3) " · seek care if it stays this high" else "") },
+                    trailing = { LevelChip(cat.label, cat.level) },
+                ) { Text("${bp.systolic}/${bp.diastolic} mmHg", style = MaterialTheme.typography.titleSmall) }
+            }
+            if (readings.isEmpty()) item(key = "bp-empty") { EmptyNote("No readings yet.") }
+            else item(key = "bp-note") {
+                Text("Ranges follow the ACC/AHA guideline. They describe a reading, not a diagnosis.", Modifier.padding(start = 4.dp, top = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            item(key = "sym-title") { SectionTitle("Symptoms") { TextButton(onClick = { symptom = Symptom("", vm.todayKey, "", 1) }) { Text("Log") } } }
+            itemsIndexed(symptoms, key = { _, s -> "s-${s.id}" }) { i, s ->
+                GroupedItem(i, symptoms.size, modifier = Modifier.animateItem(), onClick = { symptom = s },
+                    supporting = { Text(listOfNotNull(HealthLogic.SEVERITY[s.severity - 1], "since ${displayDate(s.date)}", s.note.takeIf { it.isNotEmpty() }).joinToString(" · "), maxLines = 2) },
+                    trailing = if (s.resolved) ({ LevelChip("Resolved", 0) }) else ({
+                        IconButton(onClick = { vm.saveSymptom(s.copy(resolved = true)) }) { Icon(Icons.Rounded.Check, "Mark ${s.area} resolved") }
+                    }),
+                ) { Text(s.area, style = MaterialTheme.typography.titleSmall) }
+            }
+            if (symptoms.isEmpty()) item(key = "sym-empty") { EmptyNote("Nothing logged. Log a pain or niggle to keep track of it.") }
+        }
+    }
+    if (checkingIn) CheckInSheet(vm, vm.todayKey) { checkingIn = false }
+    if (measuring) BodySheet(vm) { measuring = false }
+    if (loggingBp) BloodPressureSheet(vm) { loggingBp = false }
+    symptom?.let { s -> SymptomSheet(vm, s) { symptom = null } }
+}
+
+/** Lengths follow the height unit: inches for ft/in, else centimetres. */
+private fun lengthUnit(vm: FormStore) = if (vm.data.prefs.units.height == "ftin") "in" else "cm"
+
+/** A small label chip coloured by level: 0 fine, 1 watch, 2 high, 3 urgent. */
+@Composable
+private fun LevelChip(label: String, level: Int) {
+    val c = MaterialTheme.colorScheme
+    val (bg, fg) = when (level) {
+        0 -> c.tertiaryContainer to c.onTertiaryContainer
+        1 -> c.secondaryContainer to c.onSecondaryContainer
+        2 -> c.errorContainer to c.onErrorContainer
+        else -> c.error to c.onError
+    }
+    Surface(shape = CircleShape, color = bg, contentColor = fg) {
+        Text(label, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLargeEmphasized)
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) =
+    Text(text, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** A number box that may stay empty (not measured). */
+@Composable
+private fun NumberBox(label: String, unit: String, value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier) =
+    OutlinedTextField(value, { v -> onValue(v.filter { it.isDigit() || it == '.' || it == ',' }.take(6)) }, modifier, label = { Text(label) },
+        suffix = { Text(unit) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+
+/** The typed number, or null when empty or outside [range]. */
+private fun parsed(text: String, range: ClosedFloatingPointRange<Double>) =
+    jsNumber(text.replace(',', '.')).takeIf { it.isFinite() && it in range }
+
+/** Mood and energy for [date], with an optional note. */
+@Composable
+fun CheckInSheet(vm: FormStore, date: String, onDismiss: () -> Unit) {
+    val cur = vm.data.health.checkins[date]
+    var mood by remember { mutableIntStateOf(cur?.mood ?: 3) }
+    var energy by remember { mutableIntStateOf(cur?.energy ?: 3) }
+    var note by remember { mutableStateOf(cur?.note.orEmpty()) }
+    FormSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (date == vm.todayKey) "How are you today?" else "How were you on ${displayDate(date)}?", style = MaterialTheme.typography.titleMediumEmphasized)
+            FieldLabel("Mood")
+            ChoiceGroup(HealthLogic.MOODS.mapIndexed { i, l -> i + 1 to l }, mood, { mood = it })
+            FieldLabel("Energy")
+            ChoiceGroup(HealthLogic.ENERGY.mapIndexed { i, l -> i + 1 to l }, energy, { energy = it })
+            OutlinedTextField(note, { note = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") }, singleLine = true)
+            Button(onClick = { close { vm.saveCheckIn(date, CheckIn(mood, energy, note)) } }, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }
         }
     }
 }
 
-/** Recovery numbers for Home and the Health screen (pure, tested). */
-object Recovery {
+/** Today's weight and measurements. Empty boxes were not measured; the last value shows as a hint. */
+@Composable
+private fun BodySheet(vm: FormStore, onDismiss: () -> Unit) {
+    val date = vm.todayKey
+    val h = vm.data.health
+    val cur = h.body[date]
+    fun last(pick: (BodyDay) -> Double?) = h.body.toSortedMap().values.mapNotNull(pick).lastOrNull()
+    fun text(v: Double?) = v?.let { num(it) }.orEmpty()
+    var weight by remember { mutableStateOf(text(cur?.weight)) }
+    var waist by remember { mutableStateOf(text(cur?.waist)) }
+    var chest by remember { mutableStateOf(text(cur?.chest)) }
+    var arms by remember { mutableStateOf(text(cur?.arms)) }
+    var fat by remember { mutableStateOf(text(cur?.bodyFat)) }
+    val w = vm.data.prefs.units.weight
+    val len = lengthUnit(vm)
+    FormSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Body · today", style = MaterialTheme.typography.titleMediumEmphasized)
+            val hint = listOfNotNull(last { it.weight }?.let { "weight ${num(it)} $w" }, last { it.waist }?.let { "waist ${num(it)} $len" })
+            if (hint.isNotEmpty()) Text("Last: " + hint.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberBox("Weight", w, weight, { weight = it }, Modifier.weight(1f))
+                NumberBox("Body fat", "%", fat, { fat = it }, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberBox("Waist", len, waist, { waist = it }, Modifier.weight(1f))
+                NumberBox("Chest", len, chest, { chest = it }, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberBox("Arms", len, arms, { arms = it }, Modifier.weight(1f))
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+            Text("Today's weight also updates your profile, so calorie targets follow it.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val entry = BodyDay(parsed(weight, 20.0..1000.0), parsed(waist, 20.0..400.0), parsed(chest, 20.0..400.0), parsed(arms, 5.0..200.0), parsed(fat, 1.0..80.0))
+            Button(onClick = { close { vm.saveBody(date, entry) } }, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+            }
+        }
+    }
+}
+
+/** Today's blood pressure and pulse; the category shows as you type. */
+@Composable
+private fun BloodPressureSheet(vm: FormStore, onDismiss: () -> Unit) {
+    val date = vm.todayKey
+    val cur = vm.data.health.bloodPressure[date]
+    var sys by remember { mutableStateOf(cur?.systolic?.toString().orEmpty()) }
+    var dia by remember { mutableStateOf(cur?.diastolic?.toString().orEmpty()) }
+    var pulse by remember { mutableStateOf(cur?.pulse?.toString().orEmpty()) }
+    FormSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Blood pressure · today", style = MaterialTheme.typography.titleMediumEmphasized)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberBox("Systolic", "mmHg", sys, { sys = it }, Modifier.weight(1f))
+                NumberBox("Diastolic", "mmHg", dia, { dia = it }, Modifier.weight(1f))
+            }
+            NumberBox("Pulse (optional)", "bpm", pulse, { pulse = it }, Modifier.fillMaxWidth())
+            val s = parsed(sys, 60.0..260.0)?.toInt()
+            val d = parsed(dia, 30.0..160.0)?.toInt()
+            if (s != null && d != null) HealthLogic.bpCategory(s, d).let { LevelChip(it.label, it.level) }
+            Button(onClick = { if (s != null && d != null) close { vm.saveBloodPressure(date, BloodPressure(s, d, parsed(pulse, 20.0..250.0)?.toInt())) } },
+                enabled = s != null && d != null, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+            }
+        }
+    }
+}
+
+/** Add (empty id) or edit a symptom; an existing one can be resolved, reopened or deleted. */
+@Composable
+private fun SymptomSheet(vm: FormStore, s: Symptom, onDismiss: () -> Unit) {
+    var area by remember { mutableStateOf(s.area) }
+    var severity by remember { mutableIntStateOf(s.severity) }
+    var note by remember { mutableStateOf(s.note) }
+    val editing = s.id.isNotEmpty()
+    FormSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (editing) "Symptom · since ${displayDate(s.date)}" else "Log a symptom", style = MaterialTheme.typography.titleMediumEmphasized)
+            OutlinedTextField(area, { area = it.take(30) }, Modifier.fillMaxWidth(), label = { Text("Where or what") }, singleLine = true)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Head", "Neck", "Shoulder", "Back", "Elbow", "Wrist", "Knee", "Stomach").forEach { a ->
+                    Pill(area == a, { area = a }, label = { Text(a) })
+                }
+            }
+            FieldLabel("Severity")
+            ChoiceGroup(HealthLogic.SEVERITY.mapIndexed { i, l -> i + 1 to l }, severity, { severity = it })
+            OutlinedTextField(note, { note = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Note (optional)") })
+            Button(onClick = { close { vm.saveSymptom(s.copy(area = area, severity = severity, note = note)) } }, enabled = area.isNotBlank(),
+                shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+            }
+            if (editing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = { close { vm.saveSymptom(s.copy(area = area, severity = severity, note = note, resolved = !s.resolved)) } }) {
+                    Text(if (s.resolved) "Reopen" else "Mark resolved")
+                }
+                TextButton(onClick = { close { vm.deleteSymptom(s.id) } },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+            }
+        }
+    }
+}
+
+/** Trends for the Health screen and Home (pure, tested in HealthTrendsTest). */
+object HealthTrends {
     /** Hours slept per night (keyed by the wake-up date), the last [days] nights with data. */
-    fun sleepTrend(h: HealthLog, days: Int = 30) = WorkoutLogic.Trend("Sleep", "h",
+    fun sleep(h: HealthLog, days: Int = 30) = WorkoutLogic.Trend("Sleep", "h",
         h.recovery.toSortedMap().mapNotNull { (d, r) -> r.sleepMin?.takeIf { it > 0 }?.let { d to Math.round(it / 6.0) / 10.0 } }.takeLast(days))
 
-    fun restingTrend(h: HealthLog, days: Int = 30) = WorkoutLogic.Trend("Resting heart rate", "bpm",
+    fun resting(h: HealthLog, days: Int = 30) = WorkoutLogic.Trend("Resting heart rate", "bpm",
         h.recovery.toSortedMap().mapNotNull { (d, r) -> r.restingHr?.takeIf { it > 0 }?.let { d to it.toDouble() } }.takeLast(days))
+
+    fun mood(h: HealthLog, days: Int = 30) = WorkoutLogic.Trend("Mood", "/ 5",
+        h.checkins.toSortedMap().map { (d, c) -> d to c.mood.toDouble() }.takeLast(days))
+
+    /** One body measurement over time (every date it was measured). */
+    fun body(h: HealthLog, label: String, unit: String, pick: (BodyDay) -> Double?) = WorkoutLogic.Trend(label, unit,
+        h.body.toSortedMap().mapNotNull { (d, b) -> pick(b)?.let { d to it } })
 
     /** "7h 20m". */
     fun duration(min: Int) = "${min / 60}h ${"%02d".format(min % 60)}m"

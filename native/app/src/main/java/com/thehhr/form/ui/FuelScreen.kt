@@ -91,6 +91,8 @@ import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Mood
+import com.thehhr.form.data.HealthLogic
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.ui.semantics.semantics
@@ -407,6 +409,8 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
 @Composable
 private fun HealthCard(vm: FormStore, nav: Nav, date: String) {
     val r = vm.data.health.recovery[date]
+    val checkIn = vm.data.health.checkins[date]
+    var checking by remember { mutableStateOf(false) }
     Card(onClick = { nav.push(Route.Health) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
@@ -420,13 +424,20 @@ private fun HealthCard(vm: FormStore, nav: Nav, date: String) {
             }
             when {
                 r != null && (r.sleepMin != null || r.restingHr != null) -> DayRow(Icons.Rounded.Bedtime,
-                    r.sleepMin?.let { "${Recovery.duration(it)} sleep" } ?: "Resting heart rate",
+                    r.sleepMin?.let { "${HealthTrends.duration(it)} sleep" } ?: "Resting heart rate",
                     listOfNotNull(r.bedtime?.let { b -> r.wake?.let { w -> "$b – $w" } }, r.restingHr?.let { "resting HR $it bpm" }).joinToString(" · ")) {}
                 !vm.device.recoveryEnabled -> DayRow(Icons.Rounded.Bedtime, "Sleep & heart rate", "Connect Health Connect in Settings") {}
                 else -> DayRow(Icons.Rounded.Bedtime, "No sleep data", if (date == vm.todayKey) "Nothing synced for last night yet" else "Nothing synced for this night") {}
             }
+            if (checkIn != null) DayRow(Icons.Rounded.Mood, "Feeling ${HealthLogic.MOODS[checkIn.mood - 1].lowercase()}",
+                "Energy ${HealthLogic.ENERGY[checkIn.energy - 1].lowercase()}" + if (checkIn.note.isNotEmpty()) " · ${checkIn.note}" else "") {
+                TextButton(onClick = { checking = true }) { Text("Edit") }
+            } else DayRow(Icons.Rounded.Mood, if (date == vm.todayKey) "How are you today?" else "No check-in", "Mood and energy") {
+                FilledTonalButton(onClick = { checking = true }, shapes = ButtonDefaults.shapes()) { Text("Check in") }
+            }
         }
     }
+    if (checking) CheckInSheet(vm, date) { checking = false }
 }
 
 /** One row of the day card: a tonal shape with an icon, two lines, and an action. */
