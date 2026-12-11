@@ -130,13 +130,19 @@ object HealthSync {
         )))
     }
 
-    /** Recovery switch on: today's sleep and resting heart rate go to health.md. Runs on load and on resume. */
+    /**
+     * Recovery switch on: today's sleep and resting heart rate go to health.md. Runs on load and on resume. While there's
+     * little history (just switched on) it also fills the last two weeks, so the Health charts aren't empty.
+     */
     fun syncRecovery(store: FormStore) {
         if (!store.device.recoveryEnabled || !available(store.app)) return
         store.launch {
             val today = LocalDate.now()
-            val r = recovery(store.app, today) ?: return@launch
-            store.saveRecovery(today.toString(), r)
+            val days = if (store.data.health.recovery.size < 7) 14L else 1L
+            for (i in 0 until days) {
+                val d = today.minusDays(i)
+                recovery(store.app, d)?.let { store.saveRecovery(d.toString(), it) }
+            }
         }
     }
 

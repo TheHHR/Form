@@ -112,6 +112,20 @@ class VaultFormatTest {
         assertTrue(!format.writeTrainingLogs(listOf(log.copy(routine = null)), com.thehhr.form.data.Units()).contains("routine:"))
     }
 
+    @Test fun healthRoundTripsAndKeepsSectionsItDoesNotKnow() {
+        // "Medication" and "Cycle" stand in for sections a newer Form writes: an older build rewriting the file must keep them.
+        val text = "# Health\n\n## Medication\n\n### Vitamin D\n- id: med-1\n- times: 08:00\n\n## Recovery\n\n### 2026-12-03\n" +
+            "- sleep 7h 20m · bed 23:40 · wake 07:00\n- resting hr 54 bpm\n\n## Cycle\n\n- period starts 2026-11-20\n"
+        val h = format.parseHealth(text)
+        assertEquals(440, h.recovery["2026-12-03"]?.sleepMin)
+        assertEquals(54, h.recovery["2026-12-03"]?.restingHr)
+        val out = format.writeHealth(h)
+        assertTrue(out.contains("## Medication\n\n### Vitamin D\n- id: med-1\n- times: 08:00"))
+        assertTrue(out.contains("## Cycle\n- period starts 2026-11-20"))
+        assertEquals(out, format.writeHealth(format.parseHealth(out))) // stable on a second pass
+        assertEquals(h.recovery, format.parseHealth(out).recovery)
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

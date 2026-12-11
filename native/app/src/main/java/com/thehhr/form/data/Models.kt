@@ -122,6 +122,8 @@ data class WorkoutHeart(val avg: Int, val peak: Int, val zoneMin: List<Int> = em
 data class HealthLog(
     val recovery: Map<String, RecoveryDay> = emptyMap(),
     val workouts: Map<String, WorkoutHeart> = emptyMap(),
+    /** "## " sections this build doesn't know (written by a newer Form), kept line for line so a rewrite never drops them. */
+    val extra: List<String> = emptyList(),
 )
 
 data class Profile(

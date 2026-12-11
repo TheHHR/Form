@@ -91,6 +91,7 @@ sealed interface Route {
     data class Detail(val id: String) : Route
     data class RoutineEdit(val id: String) : Route
     data object Settings : Route
+    data object Health : Route
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -209,6 +210,7 @@ private fun MainScreen(vm: FormStore) {
                     is Route.Detail -> ExerciseDetailScreen(vm, nav, top.id)
                     is Route.RoutineEdit -> RoutineEditorScreen(vm, nav, top.id)
                     Route.Settings -> SettingsScreen(vm, nav)
+                    Route.Health -> HealthScreen(vm, nav)
                 }
                 SwipeSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
             }

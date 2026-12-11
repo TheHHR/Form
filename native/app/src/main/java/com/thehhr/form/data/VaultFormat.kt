@@ -537,18 +537,24 @@ class VaultFormat(private val catalog: Catalog) {
 
     // ---------------------------------------------------------------- health (health.md)
 
+    /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
+    private val HEALTH_SECTIONS = setOf("recovery", "workouts")
+
     fun parseHealth(text: String?): HealthLog {
         val recovery = LinkedHashMap<String, RecoveryDay>()
         val workouts = LinkedHashMap<String, WorkoutHeart>()
+        val extra = mutableListOf<String>()
         var section = ""
         var day: String? = null
         for (raw in readLines(text)) {
             val line = raw.trim()
             val h = heading.find(line)
+            if (h?.groupValues?.get(1)?.length == 2) section = h.groupValues[2].trim().lowercase()
+            if (section.isNotEmpty() && section !in HEALTH_SECTIONS) { extra += line; continue }
             if (h != null) {
                 val t = h.groupValues[2].trim()
                 when (h.groupValues[1].length) {
-                    2 -> { section = t.lowercase(); day = null }
+                    2 -> day = null
                     3 -> day = t
                 }
                 continue
@@ -578,7 +584,7 @@ class VaultFormat(private val catalog: Catalog) {
                 }
             }
         }
-        return HealthLog(recovery, workouts)
+        return HealthLog(recovery, workouts, extra)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -609,6 +615,8 @@ class VaultFormat(private val catalog: Catalog) {
                 lines.add("")
             }
         }
+        // Sections from a newer Form go back as they came, with a blank line before each heading.
+        for (l in h.extra) { if (l.startsWith("#") && lines.lastOrNull() != "") lines.add(""); lines.add(l) }
         return lines.joinToString("\n").trim() + "\n"
     }
 

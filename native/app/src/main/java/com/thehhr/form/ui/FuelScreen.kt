@@ -90,6 +90,8 @@ import com.thehhr.form.data.WorkoutLogic
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.ui.semantics.semantics
 import java.time.LocalDate
@@ -121,6 +123,7 @@ private fun FuelDay(vm: FormStore, nav: Nav, date: String, onDate: (String) -> U
         }
         // Home's first card: the day's training (start today's routine here), then burn and steps when Health Connect is on.
         item { ActivityCard(vm, nav, date) }
+        item { HealthCard(vm, nav, date) }
         item {
             // Hero: calories left, with the ring; macros and water as matching tonal tiles below.
             val left = targets.cals - cals
@@ -395,6 +398,32 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                     // "~" marks Form's estimate; a watch's measured burn shows bare.
                     Text("${if (estimate) "~" else ""}${jsRound(burns[i])} kcal", style = MaterialTheme.typography.titleSmallEmphasized)
                 }
+            }
+        }
+    }
+}
+
+/** Home's health summary for the day (last night's sleep and resting heart rate); tap it for the Health screen. */
+@Composable
+private fun HealthCard(vm: FormStore, nav: Nav, date: String) {
+    val r = vm.data.health.recovery[date]
+    Card(onClick = { nav.push(Route.Health) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Favorite, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+                Spacer(Modifier.width(12.dp))
+                Text("Health", Modifier.weight(1f), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Open Health", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            when {
+                r != null && (r.sleepMin != null || r.restingHr != null) -> DayRow(Icons.Rounded.Bedtime,
+                    r.sleepMin?.let { "${Recovery.duration(it)} sleep" } ?: "Resting heart rate",
+                    listOfNotNull(r.bedtime?.let { b -> r.wake?.let { w -> "$b – $w" } }, r.restingHr?.let { "resting HR $it bpm" }).joinToString(" · ")) {}
+                !vm.device.recoveryEnabled -> DayRow(Icons.Rounded.Bedtime, "Sleep & heart rate", "Connect Health Connect in Settings") {}
+                else -> DayRow(Icons.Rounded.Bedtime, "No sleep data", if (date == vm.todayKey) "Nothing synced for last night yet" else "Nothing synced for this night") {}
             }
         }
     }

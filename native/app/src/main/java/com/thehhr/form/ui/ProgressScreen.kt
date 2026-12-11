@@ -285,7 +285,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
 
 /** One exercise's progress (Exercise detail): latest value, change since the first point, and a line through each training day. */
 @Composable
-fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier) {
+fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier, lowerIsBetter: Boolean = false) {
     val pts = t.points.takeLast(60)
     val first = pts.first(); val last = pts.last()
     Card(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
@@ -298,7 +298,7 @@ fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier) {
                         Text(" ${t.unit}", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.padding(bottom = 2.dp))
                     }
                 }
-                ChangeChip(last.second - first.second, t.unit)
+                ChangeChip(last.second - first.second, t.unit, lowerIsBetter)
             }
             TrendLine(pts.map { it.second }, Modifier.fillMaxWidth().height(120.dp)
                 .semantics { contentDescription = "${t.label}: ${num(first.second)} on ${displayDate(first.first)}, ${num(last.second)} ${t.unit} on ${displayDate(last.first)}" })
@@ -310,10 +310,10 @@ fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier) {
     }
 }
 
-/** "+5 kg" on the tertiary container for a gain; a drop or no change stays neutral. */
+/** "+5 kg" on the tertiary container for a change in the good direction (up, or down when [lowerIsBetter]); else neutral. */
 @Composable
-fun ChangeChip(change: Double, unit: String) {
-    val up = num(change) != "0" && change > 0
+fun ChangeChip(change: Double, unit: String, lowerIsBetter: Boolean = false) {
+    val up = num(change) != "0" && (if (lowerIsBetter) change < 0 else change > 0)
     androidx.compose.material3.Surface(shape = CircleShape,
         color = if (up) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
         contentColor = if (up) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
