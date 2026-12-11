@@ -24,6 +24,7 @@ import com.thehhr.form.data.Medication
 import com.thehhr.form.data.DoseLog
 import com.thehhr.form.data.Habit
 import com.thehhr.form.data.ManualDay
+import com.thehhr.form.data.HealthLogic
 import com.thehhr.form.data.WorkoutHeart
 import com.thehhr.form.data.WorkoutSummary
 import com.thehhr.form.data.ProgressLog
@@ -541,12 +542,27 @@ class FormStore private constructor(val app: Application) {
     /** Marks one dose taken or skipped; null clears it back to due. */
     fun logDose(date: String, medId: String, time: String, taken: Boolean?) {
         update(VaultFile.Health) { d ->
+            val was = d.health.doses.lastOrNull { it.date == date && it.medId == medId && it.time == time }?.taken == true
             val kept = d.health.doses.filterNot { it.date == date && it.medId == medId && it.time == time }
-            d.copy(health = d.health.copy(doses = if (taken == null) kept else kept + DoseLog(date, medId, time, taken)))
+            // The pill count follows the taken / not-taken change (a repeat or a skip leaves it alone).
+            val meds = d.health.medications.map { m -> if (m.id == medId) m.copy(stock = HealthLogic.stockAfter(m, was, taken == true)) else m }
+            d.copy(health = d.health.copy(doses = if (taken == null) kept else kept + DoseLog(date, medId, time, taken), medications = meds))
         }
         MedReminders.schedule(app, this) // a dose ticked off before its time needs no reminder
         // Its reminder is already up: clear it once every dose at that time is ticked off.
         if (taken != null && MedReminders.open(this, date, time).isEmpty()) MedReminders.cancel(app, date, time)
+    }
+
+    /** An as-needed medication taken now (logged at the current time on [date]). */
+    fun takeAsNeeded(date: String, medId: String) {
+        val now = java.time.LocalTime.now()
+        logDose(date, medId, "%02d:%02d".format(now.hour, now.minute), true)
+    }
+
+    /** Takes back the latest as-needed dose logged on [date]. */
+    fun undoAsNeeded(date: String, medId: String) {
+        val last = data.health.doses.filter { it.date == date && it.medId == medId && it.taken }.maxByOrNull { it.time } ?: return
+        logDose(date, medId, last.time, null)
     }
 
     fun saveHabit(h: Habit) = update(VaultFile.Health) { d ->

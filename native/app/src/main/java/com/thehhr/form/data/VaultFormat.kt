@@ -540,6 +540,7 @@ class VaultFormat(private val catalog: Catalog) {
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
     private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle", "entered")
     private val clock = Regex("^\\d{2}:\\d{2}$")
+    private val WEEKDAYS = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
     /** Free text inside a "·"-separated health line: one line, no "·" (it would split the fields). */
     private fun healthText(s: String, max: Int) = sanitizeVaultName(s).replace("·", "-").take(max).trim()
@@ -580,7 +581,7 @@ class VaultFormat(private val catalog: Catalog) {
             }
             val text1 = stripImportDash(line)
             if (section == "medication" || section == "habits") {
-                val kv = Regex("^(id|dose|times|since):\\s*(.*)$").find(text1) ?: continue
+                val kv = Regex("^(id|dose|times|since|days|as needed|stock|per dose):\\s*(.*)$").find(text1) ?: continue
                 val (key, value) = kv.destructured
                 if (section == "habits") { if (key == "id" && habits.isNotEmpty()) habits[habits.lastIndex] = habits.last().copy(id = cleanId(value)); continue }
                 val cur = meds.lastOrNull() ?: continue
@@ -588,7 +589,12 @@ class VaultFormat(private val catalog: Catalog) {
                     "id" -> cur.copy(id = cleanId(value))
                     "dose" -> cur.copy(dose = healthText(value, 40))
                     "times" -> cur.copy(times = value.split(",").map { it.trim() }.filter { clock.matches(it) }.distinct().sorted())
-                    else -> cur.copy(since = value.trim().takeIf { isValidDate(it) })
+                    "since" -> cur.copy(since = value.trim().takeIf { isValidDate(it) })
+                    "days" -> cur.copy(days = value.split(",").mapNotNull { d -> WEEKDAYS.indexOf(d.trim().take(3).lowercase()).takeIf { it >= 0 } }
+                        .distinct().sorted().takeIf { it.isNotEmpty() && it.size < 7 })
+                    "as needed" -> cur.copy(asNeeded = value.trim().lowercase() in setOf("yes", "true"))
+                    "stock" -> cur.copy(stock = value.trim().toIntOrNull()?.coerceIn(0, 9999))
+                    else -> cur.copy(perDose = value.trim().toIntOrNull()?.coerceIn(1, 20) ?: 1)
                 }
                 continue
             }
@@ -751,8 +757,11 @@ class VaultFormat(private val catalog: Catalog) {
                 lines.add("### ${healthText(m.name, 40).ifEmpty { "Medication" }}")
                 lines.add("- id: ${m.id}")
                 if (m.dose.isNotBlank()) lines.add("- dose: ${healthText(m.dose, 40)}")
-                lines.add("- times: ${m.times.joinToString(", ")}")
+                if (m.asNeeded) lines.add("- as needed: yes") else lines.add("- times: ${m.times.joinToString(", ")}")
+                m.days?.takeIf { !m.asNeeded }?.let { d -> lines.add("- days: " + d.joinToString(", ") { WEEKDAYS[it].replaceFirstChar(Char::uppercase) }) }
                 m.since?.let { lines.add("- since: $it") }
+                m.stock?.let { lines.add("- stock: $it") }
+                if (m.perDose != 1) lines.add("- per dose: ${m.perDose}")
                 lines.add("")
             }
         }

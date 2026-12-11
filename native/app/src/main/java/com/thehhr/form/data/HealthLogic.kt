@@ -17,19 +17,54 @@ object HealthLogic {
     /** One scheduled dose on a date, with what was logged for it (null: not yet). */
     data class Dose(val med: Medication, val time: String, val log: DoseLog?)
 
-    /** [date]'s doses in time order, for medications already started by then. */
+    /** Whether [m] is scheduled on [date]: started by then, on one of its days, and not as-needed. */
+    fun scheduledOn(m: Medication, date: String): Boolean = !m.asNeeded && (m.since == null || m.since <= date) &&
+        (m.days == null || java.time.LocalDate.parse(date).dayOfWeek.value % 7 in m.days)
+
+    /** [date]'s doses in time order, for medications scheduled that day (as-needed ones have none). */
     fun dosesOn(meds: List<Medication>, doses: List<DoseLog>, date: String): List<Dose> =
-        meds.filter { m -> m.since == null || m.since <= date }
+        meds.filter { m -> scheduledOn(m, date) }
             .flatMap { m -> m.times.map { t -> Dose(m, t, doses.lastOrNull { it.date == date && it.medId == m.id && it.time == t }) } }
             .sortedWith(compareBy({ it.time }, { it.med.name.lowercase() }))
 
     /** Share of scheduled doses taken over the [days] full days before [today] (from its start date); null with none scheduled. */
     fun adherence(m: Medication, doses: List<DoseLog>, today: java.time.LocalDate, days: Int = 7): Int? {
-        val window = (1..days).map { today.minusDays(it.toLong()).toString() }.filter { m.since == null || it >= m.since }
+        val window = (1..days).map { today.minusDays(it.toLong()).toString() }.filter { scheduledOn(m, it) }
         val scheduled = window.size * m.times.size
         if (scheduled == 0) return null
         val taken = doses.count { it.medId == m.id && it.taken && it.date in window && it.time in m.times }
         return Math.round(100.0 * taken / scheduled).toInt()
+    }
+
+    /**
+     * Scheduled days in a row with every dose of [m] taken, ending today (or yesterday, while today's doses are still
+     * open). Days it isn't scheduled are skipped, not counted as misses.
+     */
+    fun medStreak(m: Medication, doses: List<DoseLog>, today: java.time.LocalDate): Int {
+        if (m.asNeeded || m.times.isEmpty()) return 0
+        fun allTaken(d: String) = m.times.all { t -> doses.any { it.date == d && it.medId == m.id && it.time == t && it.taken } }
+        var d = if (allTaken(today.toString())) today else today.minusDays(1)
+        var n = 0
+        for (i in 0 until 400) {
+            val key = d.toString()
+            if (m.since != null && key < m.since) break
+            if (scheduledOn(m, key)) { if (allTaken(key)) n++ else break }
+            d = d.minusDays(1)
+        }
+        return n
+    }
+
+    /** Whole days of supply left from [m]'s stock at its schedule (as-needed and untracked: null). */
+    fun daysLeft(m: Medication): Int? {
+        val stock = m.stock ?: return null
+        if (m.asNeeded || m.times.isEmpty()) return null
+        val perDay = m.times.size * m.perDose * (m.days?.size ?: 7) / 7.0
+        return if (perDay > 0) (stock / perDay).toInt() else null
+    }
+
+    /** [m]'s stock after a dose changes from [wasTaken] to [nowTaken] (taken uses [Medication.perDose]; an undo puts it back). */
+    fun stockAfter(m: Medication, wasTaken: Boolean, nowTaken: Boolean): Int? = m.stock?.let { s ->
+        (s + (if (wasTaken) m.perDose else 0) - (if (nowTaken) m.perDose else 0)).coerceAtLeast(0)
     }
 
     /** Days in a row the habit was done, ending today (or yesterday, while today is still open). */

@@ -83,6 +83,8 @@ private data class WidgetData(
     val next: String? = null,
     /** Activity on Fuel: kcal burned (Health Connect plus Form's workouts) and steps; null when off or nothing to show. */
     val burned: Double? = null, val steps: Long? = null,
+    /** Today's health: scheduled doses still to take (null: none scheduled) and habits done of all. */
+    val dosesLeft: Int? = null, val habitsDone: Int = 0, val habitsTotal: Int = 0,
 )
 
 /** A ticking clock: counts down to [at] (rest) or up from it (workout time), both epoch ms. */
@@ -189,6 +191,11 @@ class FormGlance : GlanceAppWidget() {
             status = status, clock = clock, exDone = exDone, exTotal = exTotal, next = nextUp,
             // Steps entered by hand for today win over Health Connect's (and show without it).
             burned = burned, steps = d.health.manual[LocalDate.now().toString()]?.steps?.toLong() ?: activity?.steps?.takeIf { device.healthEnabled },
+            // Counts, not "next dose at 20:00": a count stays right until something changes, and every change updates the widget.
+            dosesLeft = com.thehhr.form.data.HealthLogic.dosesOn(d.health.medications, d.health.doses, LocalDate.now().toString())
+                .takeIf { it.isNotEmpty() }?.count { it.log == null },
+            habitsDone = d.health.habitDays[LocalDate.now().toString()].orEmpty().count { id -> d.health.habits.any { it.id == id } },
+            habitsTotal = d.health.habits.size,
         )
     }
 
@@ -249,6 +256,7 @@ private fun WidgetContent(ctx: Context, d: WidgetData?) {
                         Spacer(GlanceModifier.width(16.dp))
                         Column(GlanceModifier.defaultWeight()) { Macros(ctx, d, stacked = true) }
                     }
+                    if (hasHealth(d)) { Spacer(GlanceModifier.height(12.dp)); HealthLine(ctx, d) }
                     Spacer(GlanceModifier.defaultWeight())
                     // Bars take what height is left (fixed parts above are about 220 dp), within reason.
                     Week(d, barMax = (size.height - (if (size.height >= 420.dp) 380.dp else 250.dp)).coerceIn(24.dp, 64.dp))
@@ -378,6 +386,20 @@ private fun LiveClock(ctx: Context, clock: Clock) {
 }
 
 private fun hasLive(d: WidgetData) = if (d.training) d.exTotal > 0 else d.next != null
+
+private fun hasHealth(d: WidgetData) = d.dosesLeft != null || d.habitsTotal > 0
+
+/** Today's doses still to take and habits done; tapping opens the Health page. */
+@Composable
+private fun HealthLine(ctx: Context, d: WidgetData) {
+    val c = GlanceTheme.colors
+    val parts = listOfNotNull(
+        d.dosesLeft?.let { if (it == 0) "All doses taken" else "$it dose${if (it == 1) "" else "s"} to take" },
+        d.habitsTotal.takeIf { it > 0 }?.let { "Habits ${d.habitsDone}/$it" },
+    )
+    Text(parts.joinToString(" · "), GlanceModifier.fillMaxWidth().clickable(open(ctx, MainActivity.ACTION_OPEN_HEALTH)),
+        style = TextStyle(color = c.onSurfaceVariant, fontSize = 12.sp), maxLines = 1)
+}
 
 /** Training: exercises done as a bar. Otherwise the next scheduled routine. */
 @Composable

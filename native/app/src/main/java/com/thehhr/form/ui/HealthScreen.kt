@@ -247,19 +247,43 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
             itemsIndexed(doses, key = { _, d -> "dose-${d.med.id}-${d.time}" }) { i, d ->
                 val log = d.log
                 val taken = HealthLogic.adherence(d.med, health.doses, today)
+                val streak = HealthLogic.medStreak(d.med, health.doses, today)
+                val left = HealthLogic.daysLeft(d.med)
                 GroupedItem(i, doses.size, modifier = Modifier.animateItem(), onClick = { med = d.med },
                     leading = { HealthBadge(Icons.Rounded.Medication, highlighted = log?.taken == true) },
-                    supporting = { Text(listOfNotNull(d.med.dose.takeIf { it.isNotBlank() },
-                        when { log == null -> null; log.taken -> "taken"; else -> "skipped" }, taken?.let { "$it% this week" }).joinToString(" · ").ifEmpty { "Due" }) },
+                    supporting = {
+                        Text(listOfNotNull(d.med.dose.takeIf { it.isNotBlank() },
+                            when { log == null -> null; log.taken -> "taken"; else -> "skipped" },
+                            if (streak > 1) "$streak-day streak" else taken?.let { "$it% this week" }).joinToString(" · ").ifEmpty { "Due" })
+                        // Running low: say so on the dose itself, a week ahead.
+                        if (left != null && left <= 7) Text(if (left == 0) "Out of stock · refill" else "~$left day${if (left == 1) "" else "s"} left · refill soon",
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    },
                     trailing = {
                         if (log == null) FilledTonalButton(onClick = { vm.logDose(date, d.med.id, d.time, true) }, shapes = ButtonDefaults.shapes()) { Text("Take") }
                         else TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.logDose(date, d.med.id, d.time, null) }) { Text("Undo") }
                     },
                 ) { Text("${d.med.name} · ${d.time}", style = MaterialTheme.typography.titleMedium) }
             }
+            // As-needed medications: no schedule or reminder; Take logs one now.
+            val asNeeded = health.medications.filter { it.asNeeded }
+            itemsIndexed(asNeeded, key = { _, m -> "prn-${m.id}" }) { i, m ->
+                val today0 = health.doses.filter { it.date == date && it.medId == m.id && it.taken }.sortedBy { it.time }
+                GroupedItem(i, asNeeded.size, modifier = Modifier.animateItem().padding(top = if (i == 0 && doses.isNotEmpty()) 12.dp else 0.dp),
+                    onClick = { med = m }, leading = { HealthBadge(Icons.Rounded.Medication, highlighted = today0.isNotEmpty()) },
+                    supporting = { Text(listOfNotNull(m.dose.takeIf { it.isNotBlank() }, "as needed",
+                        today0.lastOrNull()?.let { "${today0.size}× · last ${it.time}" }, m.stock?.let { "$it left" }).joinToString(" · ")) },
+                    trailing = {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            if (today0.isNotEmpty()) TextButton(shapes = ButtonDefaults.shapes(), onClick = { vm.undoAsNeeded(date, m.id) }) { Text("Undo") }
+                            FilledTonalButton(onClick = { vm.takeAsNeeded(date, m.id) }, shapes = ButtonDefaults.shapes()) { Text("Take") }
+                        }
+                    },
+                ) { Text(m.name, style = MaterialTheme.typography.titleMedium) }
+            }
             if (health.medications.isEmpty()) item(key = "med-empty") { EmptyNote("Add a medication or supplement to take it from here, or from its reminder.") }
             else {
-                if (doses.isEmpty()) item(key = "med-none") { EmptyNote("Nothing due this day.") }
+                if (doses.isEmpty() && asNeeded.isEmpty()) item(key = "med-none") { EmptyNote("Nothing due this day.") }
                 item(key = "med-remind") {
                     // Reminders on but notifications blocked would fail silently, and without "Alarms & reminders" access they can
                     // come late: say so, with a way to allow each.
@@ -507,6 +531,10 @@ private fun MedicationSheet(vm: FormStore, m: Medication, onDismiss: () -> Unit)
     var name by remember { mutableStateOf(m.name) }
     var dose by remember { mutableStateOf(m.dose) }
     var times by remember { mutableStateOf(m.times) }
+    var asNeeded by remember { mutableStateOf(m.asNeeded) }
+    var days by remember { mutableStateOf(m.days ?: (0..6).toList()) } // every day = all seven
+    var stock by remember { mutableStateOf(m.stock?.toString().orEmpty()) }
+    var perDose by remember { mutableIntStateOf(m.perDose) }
     var picking by remember { mutableStateOf(false) }
     val editing = m.id.isNotEmpty()
     FormSheet(onDismissRequest = onDismiss) {
@@ -517,16 +545,40 @@ private fun MedicationSheet(vm: FormStore, m: Medication, onDismiss: () -> Unit)
             OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
             OutlinedTextField(dose, { dose = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Dose (optional)") },
                 placeholder = { Text("e.g. 1 tablet, 1000 IU") }, singleLine = true)
-            FieldLabel("Times")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                times.forEach { t ->
-                    androidx.compose.material3.InputChip(selected = false, onClick = { times = times - t }, label = { Text(t) },
-                        trailingIcon = { Icon(Icons.Rounded.Close, "Remove $t", Modifier.padding(0.dp)) })
+            ChoiceGroup(listOf(false to "On a schedule", true to "As needed"), asNeeded, { asNeeded = it })
+            if (!asNeeded) {
+                FieldLabel("Times")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    times.forEach { t ->
+                        androidx.compose.material3.InputChip(selected = false, onClick = { times = times - t }, label = { Text(t) },
+                            trailingIcon = { Icon(Icons.Rounded.Close, "Remove $t", Modifier.padding(0.dp)) })
+                    }
+                    androidx.compose.material3.AssistChip(onClick = { picking = true }, label = { Text("Add time") },
+                        leadingIcon = { Icon(Icons.Rounded.Add, null) })
                 }
-                androidx.compose.material3.AssistChip(onClick = { picking = true }, label = { Text("Add time") },
-                    leadingIcon = { Icon(Icons.Rounded.Add, null) })
+                // Days, Monday first; untick some for a medication taken only on those days. At least one stays on.
+                FieldLabel("Days")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1, 2, 3, 4, 5, 6, 0).forEach { d ->
+                        val on = d in days
+                        Pill(on, { days = if (on) (days - d).ifEmpty { days } else (days + d).sorted() },
+                            label = { Text(java.time.DayOfWeek.of(if (d == 0) 7 else d).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())) })
+                    }
+                }
             }
-            Button(onClick = { close { vm.saveMedication(m.copy(name = name, dose = dose, times = times)) } }, enabled = name.isNotBlank() && times.isNotEmpty(),
+            // Optional pill count: it drops with each dose taken, and the dose row warns a week before it runs out.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                OutlinedTextField(stock, { v -> stock = v.filter(Char::isDigit).take(4) }, Modifier.weight(1f), label = { Text("Left (optional)") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                StepperField(perDose.toDouble(), "per dose", 1.0, 1.0..20.0, { perDose = it.toInt() }, Modifier.weight(1f))
+            }
+            Text("Per dose: how many the count drops by each time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = {
+                close {
+                    vm.saveMedication(m.copy(name = name, dose = dose, times = if (asNeeded) emptyList() else times, asNeeded = asNeeded,
+                        days = days.takeIf { !asNeeded && it.size < 7 }, stock = stock.toIntOrNull(), perDose = perDose))
+                }
+            }, enabled = name.isNotBlank() && (asNeeded || times.isNotEmpty()),
                 shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
                 Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
             }

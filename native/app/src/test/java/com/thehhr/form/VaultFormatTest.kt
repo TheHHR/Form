@@ -181,6 +181,18 @@ class VaultFormatTest {
         assertEquals(h, format.parseHealth(format.writeHealth(h)))
     }
 
+    @Test fun medicationScheduleKeysRoundTrip() {
+        val meds = listOf(
+            com.thehhr.form.data.Medication("m1", "Iron", "1 tablet", listOf("08:00"), "2026-12-01", days = listOf(1, 3, 5), stock = 24, perDose = 2),
+            com.thehhr.form.data.Medication("m2", "Ibuprofen", "400 mg", asNeeded = true, stock = 10),
+        )
+        val h = com.thehhr.form.data.HealthLog(medications = meds)
+        val out = format.writeHealth(h)
+        assertTrue(out.contains("- days: Mon, Wed, Fri"))
+        assertTrue(out.contains("- as needed: yes"))
+        assertEquals(meds, format.parseHealth(out).medications)
+    }
+
     @Test fun customIdRegexIsAnchored() {
         val e = catalog.normalizeCustom(mapOf("name" to "X", "category" to "back", "id" to "c-1\" onfocus=\"x"))!!
         assertTrue(e.id.matches(Regex("^\\d{5}$")))

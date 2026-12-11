@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
                 ACTION_LOG_FOOD -> store.pendingDestination = "Home:log"
                 ACTION_OPEN_ROUTINES -> store.pendingDestination = "Plans"
                 ACTION_OPEN_PROGRESS -> store.pendingDestination = "Progress"
+                ACTION_OPEN_HEALTH -> store.pendingDestination = "Health"
                 ACTION_LOG_WATER -> store.launch {
                     store.whenReady { addWater(today(), 250.0); message = "+250 ml · ${jsRound(data.history[today()]?.water ?: 0.0)} ml today" }
                 }
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_LOG_WATER = "com.thehhr.form.LOG_WATER"
         const val ACTION_OPEN_WORKOUT = "com.thehhr.form.OPEN_WORKOUT"
         const val ACTION_LOG_FOOD = "com.thehhr.form.LOG_FOOD"
+        const val ACTION_OPEN_HEALTH = "com.thehhr.form.OPEN_HEALTH"
         const val ACTION_OPEN_ROUTINES = "com.thehhr.form.OPEN_ROUTINES"
         const val ACTION_OPEN_PROGRESS = "com.thehhr.form.OPEN_PROGRESS"
         const val ACTION_START_ROUTINE = "com.thehhr.form.START_ROUTINE"

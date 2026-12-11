@@ -91,4 +91,25 @@ class HealthLogicTest {
         assertEquals("2026-12-05 07:30", HealthLogic.workoutKey(start, java.time.ZoneOffset.UTC))
         assertEquals("2026-12-05 11:30", HealthLogic.workoutKey(start, java.time.ZoneId.of("Asia/Yerevan"))) // UTC+4; seconds dropped
     }
+
+    @Test fun weekdaySchedulesAsNeededStreaksAndSupply() {
+        // Mon / Wed / Fri, from Mon 2026-11-30. 2026-12-02 is a Wednesday.
+        val mwf = Medication("w", "Iron", times = listOf("08:00"), since = "2026-11-30", days = listOf(1, 3, 5), stock = 9, perDose = 1)
+        val prn = Medication("p", "Ibuprofen", asNeeded = true, stock = 20)
+        assertEquals(listOf("Iron"), HealthLogic.dosesOn(listOf(mwf, prn), emptyList(), "2026-12-02").map { it.med.name })
+        assertEquals(emptyList<String>(), HealthLogic.dosesOn(listOf(mwf, prn), emptyList(), "2026-12-01").map { it.med.name }) // Tuesday
+        // Taken Mon, Wed, Fri: a 3-day streak on Sat (Tue and Thu don't break it); adherence over the 7 days before Sun 12-06.
+        val doses = listOf("2026-11-30", "2026-12-02", "2026-12-04").map { DoseLog(it, "w", "08:00", true) }
+        assertEquals(3, HealthLogic.medStreak(mwf, doses, LocalDate.parse("2026-12-05")))
+        assertEquals(100, HealthLogic.adherence(mwf, doses, LocalDate.parse("2026-12-06")))
+        assertEquals(0, HealthLogic.medStreak(prn, doses, LocalDate.parse("2026-12-05")))
+        // 9 left at 3 a week: 21 days. As-needed has no rate.
+        assertEquals(21, HealthLogic.daysLeft(mwf))
+        assertEquals(null, HealthLogic.daysLeft(prn))
+        // Stock follows taken / not taken, never below zero.
+        assertEquals(8, HealthLogic.stockAfter(mwf, wasTaken = false, nowTaken = true))
+        assertEquals(10, HealthLogic.stockAfter(mwf, wasTaken = true, nowTaken = false))
+        assertEquals(9, HealthLogic.stockAfter(mwf, wasTaken = true, nowTaken = true))
+        assertEquals(0, HealthLogic.stockAfter(mwf.copy(stock = 0), wasTaken = false, nowTaken = true))
+    }
 }

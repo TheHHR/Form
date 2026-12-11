@@ -83,7 +83,7 @@ object MedReminders {
             .setContentText(text)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .setContentIntent(RestNotifier.openApp(ctx))
+            .setContentIntent(RestNotifier.openApp(ctx, MainActivity.ACTION_OPEN_HEALTH)) // the dose is on the Health page
             .addAction(Notification.Action.Builder(null, "Taken", action(MedTakenReceiver::class.java)).build())
             .addAction(Notification.Action.Builder(null, "Snooze $SNOOZE_MIN min", action(MedSnoozeReceiver::class.java)).build())
             .build()

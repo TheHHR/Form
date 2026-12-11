@@ -169,6 +169,8 @@ private fun MainScreen(vm: FormStore) {
     // Notification, shortcut, tile and widget entry points land on their tab, above any pushed screen.
     LaunchedEffect(vm.pendingDestination) {
         val dest = vm.pendingDestination ?: return@LaunchedEffect
+        // The Health page isn't a tab: it opens on today, over Home.
+        if (dest == "Health") { nav.stack.clear(); tab = Tab.Home; nav.push(Route.Health(vm.todayKey)); vm.pendingDestination = null; return@LaunchedEffect }
         Tab.entries.firstOrNull { it.name == dest.substringBefore(':') }?.let { nav.stack.clear(); tab = it }
         if (!dest.contains(':')) vm.pendingDestination = null // "Home:log" is consumed by the Home tab
     }

@@ -141,8 +141,15 @@ data class ManualDay(
     val isEmpty get() = steps == null && sleepMin == null && restingHr == null && kcalBurned == null
 }
 
-/** A medication or supplement taken daily at [times] ("HH:mm"); [since] is the first day it counts toward adherence. */
-data class Medication(val id: String, val name: String, val dose: String = "", val times: List<String> = emptyList(), val since: String? = null)
+/**
+ * A medication or supplement taken at [times] ("HH:mm") on [days] (0 = Sunday … 6; null = every day), or [asNeeded]
+ * (no schedule: logged when taken). [since] is the first day it counts toward adherence. [stock] counts what's left
+ * (null: not tracked) and drops by [perDose] with each dose taken.
+ */
+data class Medication(
+    val id: String, val name: String, val dose: String = "", val times: List<String> = emptyList(), val since: String? = null,
+    val days: List<Int>? = null, val asNeeded: Boolean = false, val stock: Int? = null, val perDose: Int = 1,
+)
 
 /** One scheduled dose marked taken or skipped. */
 data class DoseLog(val date: String, val medId: String, val time: String, val taken: Boolean)
