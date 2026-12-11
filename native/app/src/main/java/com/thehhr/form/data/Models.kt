@@ -174,6 +174,9 @@ data class HealthLog(
     val periodStarts: List<String> = emptyList(),
     /** Steps and sleep entered by hand, by date; they win over Health Connect for that date. */
     val manual: Map<String, ManualDay> = emptyMap(),
+    /** Daily goals (null: the defaults, 8,000 steps and 8 h of sleep). */
+    val stepGoal: Int? = null,
+    val sleepGoalMin: Int? = null,
     /** "## " sections this build doesn't know (written by a newer Form), kept line for line so a rewrite never drops them. */
     val extra: List<String> = emptyList(),
 )

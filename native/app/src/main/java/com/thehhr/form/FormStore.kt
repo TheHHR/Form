@@ -583,6 +583,25 @@ class FormStore private constructor(val app: Application) {
         d.copy(health = d.health.copy(manual = if (next.isEmpty) d.health.manual - date else d.health.manual + (date to next)))
     }
 
+    /** Daily step and sleep goals (null: back to the default). */
+    fun saveGoals(steps: Int?, sleepMin: Int?) = update(VaultFile.Health) { d -> d.copy(health = d.health.copy(stepGoal = steps, sleepGoalMin = sleepMin)) }
+
+    /**
+     * Health Connect's blood pressure and weight (kg) by date, saved only for dates with nothing logged here: an entry made
+     * in Form is never replaced, and a date already filled isn't read twice.
+     */
+    fun fillVitals(bp: Map<String, BloodPressure>, kg: Map<String, Double>) {
+        val h = data.health
+        val newBp = bp.filterKeys { it !in h.bloodPressure }
+        val unit = data.prefs.units.weight
+        val newW = kg.filterKeys { h.body[it]?.weight == null }.mapValues { (_, v) -> HealthLogic.weightIn(unit, v) }
+        if (newBp.isEmpty() && newW.isEmpty()) return
+        update(VaultFile.Health) { d ->
+            d.copy(health = d.health.copy(bloodPressure = d.health.bloodPressure + newBp,
+                body = d.health.body + newW.mapValues { (date, w) -> (d.health.body[date] ?: BodyDay()).copy(weight = w) }))
+        }
+    }
+
     fun logPeriodStart(date: String) = update(VaultFile.Health) { d ->
         d.copy(health = d.health.copy(periodStarts = (d.health.periodStarts + date).distinct().sorted()))
     }

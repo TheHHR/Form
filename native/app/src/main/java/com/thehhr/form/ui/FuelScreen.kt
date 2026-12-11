@@ -376,9 +376,18 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                         Text(" kcal burned", style = MaterialTheme.typography.titleMediumEmphasized)
                     }
                 }
-                if (health || steps != null) Column(horizontalAlignment = Alignment.End) {
-                    RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
-                    Text("steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Steps against the daily goal: the number, then a ring that fills toward it (a check once it's reached).
+                if (health || steps != null) {
+                    val goal = HealthLogic.stepGoal(vm.data.health)
+                    Column(horizontalAlignment = Alignment.End) {
+                        RollingText(steps?.let { "%,d".format(it) } ?: "—", (steps ?: 0L).toDouble(), style = MaterialTheme.typography.titleMediumEmphasized)
+                        Text("of ${"%,d".format(goal)} steps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularWavyProgressIndicator(progress = eased((steps ?: 0L).toFloat() / goal).let { v -> { v } }, modifier = Modifier.size(40.dp))
+                        if ((steps ?: 0L) >= goal) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
             // What's left to do today: a paused workout to resume, today's routine to start (until it's been done), or rest.
@@ -434,7 +443,7 @@ private fun HealthGlance(vm: FormStore, date: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var any = false
-            night?.let { any = true; Glance(Icons.Rounded.Bedtime, HealthTrends.duration(it.minutes), "Slept") }
+            night?.let { any = true; Glance(Icons.Rounded.Bedtime, HealthTrends.duration(it.minutes), "Slept", progress = it.minutes.toFloat() / HealthLogic.sleepGoal(h)) }
             if (doses.isNotEmpty()) {
                 any = true
                 val open = doses.count { it.log == null }
@@ -451,11 +460,14 @@ private fun HealthGlance(vm: FormStore, date: String) {
 
 /** A small tonal stat pill: icon and short text ([label] is what a screen reader says before it). */
 @Composable
-private fun Glance(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String?) {
+private fun Glance(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String?, progress: Float? = null) {
     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = Modifier.semantics(mergeDescendants = true) { if (label != null) contentDescription = "$label $text" }) {
         Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            // With a goal, a tiny ring stands in for the icon and fills toward it.
+            if (progress != null) androidx.compose.material3.CircularProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.size(16.dp),
+                strokeWidth = 2.5.dp, trackColor = MaterialTheme.colorScheme.outlineVariant)
+            else Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
             Text(text, style = MaterialTheme.typography.labelLarge)
         }

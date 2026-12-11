@@ -283,7 +283,7 @@ fun ProgressTab(vm: FormStore, nav: Nav) {
 
 /** One exercise's progress (Exercise detail): latest value, change since the first point, and a line through each training day. */
 @Composable
-fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier, lowerIsBetter: Boolean = false) {
+fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier, lowerIsBetter: Boolean = false, goal: Double? = null, note: String? = null) {
     val pts = t.points.takeLast(60)
     val first = pts.first(); val last = pts.last()
     Card(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
@@ -298,12 +298,13 @@ fun TrendCard(t: WorkoutLogic.Trend, modifier: Modifier = Modifier, lowerIsBette
                 }
                 ChangeChip(last.second - first.second, t.unit, lowerIsBetter)
             }
-            TrendLine(pts.map { it.second }, Modifier.fillMaxWidth().height(120.dp)
+            TrendLine(pts.map { it.second }, goal, Modifier.fillMaxWidth().height(120.dp)
                 .semantics { contentDescription = "${t.label}: ${num(first.second)} on ${displayDate(first.first)}, ${num(last.second)} ${t.unit} on ${displayDate(last.first)}" })
             Row {
                 Text(displayDate(first.first), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(displayDate(last.first), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -320,15 +321,19 @@ fun ChangeChip(change: Double, unit: String, lowerIsBetter: Boolean = false) {
     }
 }
 
-/** The trend line: draws in from the left once (slow effects spec, no overshoot), with a soft fill and the latest point marked. */
+/**
+ * The trend line: draws in from the left once (slow effects spec, no overshoot), with a soft fill and the latest point
+ * marked. A [goal] is a dashed line, and the scale stretches to include it.
+ */
 @Composable
-private fun TrendLine(values: List<Double>, modifier: Modifier) {
+private fun TrendLine(values: List<Double>, goal: Double?, modifier: Modifier) {
     val color = MaterialTheme.colorScheme.primary
+    val goalColor = MaterialTheme.colorScheme.tertiary
     val reveal = remember(values) { androidx.compose.animation.core.Animatable(0f) }
     val spec = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
     LaunchedEffect(values) { reveal.animateTo(1f, spec) }
     Canvas(modifier) {
-        val lo = values.min(); val hi = values.max()
+        val lo = minOf(values.min(), goal ?: values.min()); val hi = maxOf(values.max(), goal ?: values.max())
         val r = 4.dp.toPx()
         val pts = values.mapIndexed { i, v ->
             val y = if (hi == lo) size.height / 2 else r + (size.height - 2 * r) * (1 - ((v - lo) / (hi - lo)).toFloat())
@@ -343,6 +348,11 @@ private fun TrendLine(values: List<Double>, modifier: Modifier) {
             drawPath(line, color, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(),
                 cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
             drawCircle(color, r * 1.5f, pts.last())
+        }
+        if (goal != null && hi > lo) {
+            val y = r + (size.height - 2 * r) * (1 - ((goal - lo) / (hi - lo)).toFloat())
+            drawLine(goalColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 1.5.dp.toPx(),
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
         }
     }
 }

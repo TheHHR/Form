@@ -23,6 +23,10 @@ class DeviceStore(context: Context) {
     var recoveryEnabled: Boolean
         get() = prefs.getBoolean("recovery_enabled", false)
         set(v) = prefs.edit().putBoolean("recovery_enabled", v).apply()
+    /** Health Connect's last 30 days of blood pressure and weight have been read once on this device. */
+    var vitalsBackfilled: Boolean
+        get() = prefs.getBoolean("vitals_backfilled", false)
+        set(v) = prefs.edit().putBoolean("vitals_backfilled", v).apply()
     /** The two-week Recovery backfill has run on this device (it runs once). */
     var recoveryBackfilled: Boolean
         get() = prefs.getBoolean("recovery_backfilled", false)

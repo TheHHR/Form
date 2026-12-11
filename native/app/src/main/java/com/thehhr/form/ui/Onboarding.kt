@@ -302,7 +302,7 @@ private fun HealthStep(vm: FormStore, onDone: () -> Unit) {
         Column(Modifier.fillMaxWidth()) {
             OnboardingSwitch(0, 3, "Import my weight and height", "Reads your latest weight and height once, to fill your profile and targets.", importProfile) { importProfile = it }
             OnboardingSwitch(1, 3, "Sync workouts, meals and steps", "Writes finished workouts and logged meals; reads steps and active calories.", sync) { sync = it }
-            OnboardingSwitch(2, 3, "Sleep and heart rate", "Reads last night's sleep and your resting heart rate for the Health page.", recovery) { recovery = it }
+            OnboardingSwitch(2, 3, "Sleep, heart and vitals", "Reads sleep, resting heart rate, blood pressure and weight for the Health page.", recovery) { recovery = it }
         }
         status?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
     }) {
@@ -310,7 +310,7 @@ private fun HealthStep(vm: FormStore, onDone: () -> Unit) {
             // Sync also asks for steps and active calories (the same set as Settings' switch), so Home's steps work from day one.
             val wanted = (if (importProfile) HealthSync.profilePermissions else emptySet()) +
                 (if (sync) HealthSync.permissions + HealthSync.activityRequest(ctx) else emptySet()) +
-                (if (recovery) HealthSync.recoveryPermissions else emptySet())
+                (if (recovery) HealthSync.recoveryPermissions + HealthSync.vitalsPermissions else emptySet())
             if (wanted.isEmpty()) { onDone(); return@BigButton }
             scope.launch {
                 val have = HealthSync.granted(ctx)

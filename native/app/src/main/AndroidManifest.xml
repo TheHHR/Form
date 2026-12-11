@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <!-- Blood pressure (with weight) for the Health page's Body section, read with the same switch. -->
+    <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" />
     <!-- Lets the home widget show steps and burn while Form is closed (asked with the activity switch). -->
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <!-- Optional "Form" calendar with the weekly schedule (Settings > Reminders). -->

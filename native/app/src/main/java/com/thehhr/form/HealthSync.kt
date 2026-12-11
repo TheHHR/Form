@@ -6,6 +6,7 @@ import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.MealType
@@ -54,6 +55,12 @@ object HealthSync {
         HealthPermission.getReadPermission(StepsRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
     )
+    /** Blood pressure and weight for the Health page's Body section, asked with Recovery; each part works with its own grant. */
+    val vitalsPermissions = setOf(
+        HealthPermission.getReadPermission(BloodPressureRecord::class),
+        HealthPermission.getReadPermission(WeightRecord::class),
+    )
+
     /** Steps alone (Home and the Health page count steps; active calories are a separate grant). */
     val stepsPermission = HealthPermission.getReadPermission(StepsRecord::class)
     /** Read-only, for the Recovery switch: sleep, resting heart rate, and heart rate inside finished workouts. */
@@ -148,8 +155,35 @@ object HealthSync {
             }
             store.device.recoveryBackfilled = true
             fillWorkoutHearts(store)
+            // Blood pressure and weight: the last 30 days once, then the last two (a cuff or scale may sync late).
+            if (granted(store.app).any { it in vitalsPermissions }) {
+                val from = today.minusDays(if (store.device.vitalsBackfilled) 2L else 30L).atStartOfDay(ZoneId.systemDefault()).toInstant()
+                val (bp, kg) = vitals(store.app, from, Instant.now())
+                store.fillVitals(bp, kg)
+                store.device.vitalsBackfilled = true
+            }
         }
     }
+
+    /** The latest blood pressure and weight (kg) per local date between [from] and [to]; a part without its grant is empty. */
+    suspend fun vitals(ctx: Context, from: Instant, to: Instant): Pair<Map<String, com.thehhr.form.data.BloodPressure>, Map<String, Double>> =
+        withContext(Dispatchers.IO) {
+            val granted = granted(ctx)
+            val zone = ZoneId.systemDefault()
+            val range = TimeRangeFilter.between(from, to)
+            // Sorted by time, so the day's latest reading wins in associate.
+            val bp = if (HealthPermission.getReadPermission(BloodPressureRecord::class) !in granted) emptyMap() else runCatching {
+                client(ctx).readRecords(ReadRecordsRequest(BloodPressureRecord::class, range)).records.sortedBy { it.time }.associate { r ->
+                    r.time.atZone(zone).toLocalDate().toString() to com.thehhr.form.data.BloodPressure(
+                        Math.round(r.systolic.inMillimetersOfMercury).toInt(), Math.round(r.diastolic.inMillimetersOfMercury).toInt())
+                }
+            }.getOrDefault(emptyMap())
+            val kg = if (HealthPermission.getReadPermission(WeightRecord::class) !in granted) emptyMap() else runCatching {
+                client(ctx).readRecords(ReadRecordsRequest(WeightRecord::class, range)).records.sortedBy { it.time }
+                    .associate { r -> r.time.atZone(zone).toLocalDate().toString() to r.weight.inKilograms }
+            }.getOrDefault(emptyMap())
+            bp to kg
+        }
 
     /**
      * Heart rate for the last two days' workouts that have none yet: a watch often syncs after Finish, so the read made

@@ -112,4 +112,17 @@ class HealthLogicTest {
         assertEquals(9, HealthLogic.stockAfter(mwf, wasTaken = true, nowTaken = true))
         assertEquals(0, HealthLogic.stockAfter(mwf.copy(stock = 0), wasTaken = false, nowTaken = true))
     }
+
+    @Test fun goalPaceProjectsTheRecentTrend() {
+        val d0 = LocalDate.parse("2026-11-10")
+        val losing = listOf(80.0, 79.5, 79.0, 78.5).mapIndexed { i, w -> d0.plusDays(7L * i).toString() to w }
+        val today = d0.plusDays(21)
+        // -0.5 kg a week, 3.5 kg to go: 49 days.
+        assertEquals(HealthLogic.GoalPace(false, true, today.plusDays(49)), HealthLogic.goalPace(losing, 75.0, today))
+        assertEquals(HealthLogic.GoalPace(false, false, null), HealthLogic.goalPace(losing, 85.0, today)) // goal above, weight going down
+        assertEquals(true, HealthLogic.goalPace(losing, 78.4, today)?.reached)
+        assertEquals(null, HealthLogic.goalPace(losing.take(2), 75.0, d0.plusDays(7))) // two readings aren't a trend
+        assertEquals(176.4, HealthLogic.weightIn("lb", 80.0), 0.001)
+        assertEquals(80.0, HealthLogic.weightIn("kg", 80.04), 0.001)
+    }
 }

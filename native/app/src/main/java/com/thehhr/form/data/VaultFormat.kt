@@ -538,7 +538,7 @@ class VaultFormat(private val catalog: Catalog) {
     // ---------------------------------------------------------------- health (health.md)
 
     /** The health.md sections this build reads and writes; any other "## " section is carried through untouched. */
-    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle", "entered")
+    private val HEALTH_SECTIONS = setOf("recovery", "workouts", "body", "check-ins", "blood pressure", "symptoms", "medication", "doses", "habits", "habit log", "cycle", "entered", "goals")
     private val clock = Regex("^\\d{2}:\\d{2}$")
     private val WEEKDAYS = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
@@ -558,6 +558,8 @@ class VaultFormat(private val catalog: Catalog) {
         val habitDays = LinkedHashMap<String, Set<String>>()
         val periods = mutableListOf<String>()
         val manual = LinkedHashMap<String, ManualDay>()
+        var stepGoal: Int? = null
+        var sleepGoal: Int? = null
         val extra = mutableListOf<String>()
         var section = ""
         var day: String? = null
@@ -596,6 +598,11 @@ class VaultFormat(private val catalog: Catalog) {
                     "stock" -> cur.copy(stock = value.trim().toIntOrNull()?.coerceIn(0, 9999))
                     else -> cur.copy(perDose = value.trim().toIntOrNull()?.coerceIn(1, 20) ?: 1)
                 }
+                continue
+            }
+            if (section == "goals") {
+                Regex("^steps\\s+(\\d+)").find(text1)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 100..100_000 }?.let { stepGoal = it }
+                Regex("^sleep\\s+(\\d+)h\\s+(\\d+)m").find(text1)?.let { sleepGoal = it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
                 continue
             }
             if (section == "cycle") {
@@ -676,7 +683,7 @@ class VaultFormat(private val catalog: Catalog) {
         return HealthLog(recovery, workouts, body, checkins, bp, symptoms,
             meds.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, doses,
             habits.map { it.copy(id = fill(it.id, it.name)) }.distinctBy { it.id }, habitDays.filterValues { it.isNotEmpty() },
-            periods.distinct().sorted(), manual, extra)
+            periods.distinct().sorted(), manual, stepGoal, sleepGoal?.takeIf { it in 60..16 * 60 }, extra)
     }
 
     fun writeHealth(h: HealthLog): String {
@@ -799,6 +806,12 @@ class VaultFormat(private val catalog: Catalog) {
                 m.kcalBurned?.let { parts += "burned $it" }
                 lines.add("- " + parts.joinToString(" · "))
             }
+            lines.add("")
+        }
+        if (h.stepGoal != null || h.sleepGoalMin != null) {
+            lines.add("## Goals"); lines.add("")
+            h.stepGoal?.let { lines.add("- steps $it") }
+            h.sleepGoalMin?.let { lines.add("- sleep ${it / 60}h ${it % 60}m") }
             lines.add("")
         }
         if (h.periodStarts.isNotEmpty()) {

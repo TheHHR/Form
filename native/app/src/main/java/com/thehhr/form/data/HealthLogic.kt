@@ -118,6 +118,34 @@ object HealthLogic {
     fun workoutKey(startMs: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
         java.time.Instant.ofEpochMilli(startMs).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
 
+    fun stepGoal(h: HealthLog) = h.stepGoal ?: 8000
+    fun sleepGoal(h: HealthLog) = h.sleepGoalMin ?: 8 * 60
+
+    /** Where a measurement stands against its goal: reached, heading there (with an estimated date) or moving away. */
+    data class GoalPace(val reached: Boolean, val towards: Boolean, val eta: java.time.LocalDate?)
+
+    /**
+     * The trend of the last 4 weeks of [points] (a least-squares line) against [goal]. Needs 3 or more readings over at
+     * least a week, except "reached" (the latest is within [near]). The date is capped at two years out.
+     */
+    fun goalPace(points: List<Pair<String, Double>>, goal: Double, today: java.time.LocalDate, near: Double = 0.25): GoalPace? {
+        val recent = points.filter { java.time.LocalDate.parse(it.first) >= today.minusDays(28) }
+        val last = recent.lastOrNull()?.second ?: return null
+        if (kotlin.math.abs(last - goal) < near) return GoalPace(reached = true, towards = true, eta = null)
+        if (recent.size < 3) return null
+        val xs = recent.map { java.time.LocalDate.parse(it.first).toEpochDay().toDouble() }
+        val ys = recent.map { it.second }
+        if (xs.last() - xs.first() < 7) return null
+        val mx = xs.average(); val my = ys.average()
+        val slope = xs.indices.sumOf { (xs[it] - mx) * (ys[it] - my) } / xs.indices.sumOf { (xs[it] - mx) * (xs[it] - mx) }
+        if ((goal - last) * slope <= 0 || kotlin.math.abs(slope) < 1e-3) return GoalPace(reached = false, towards = false, eta = null)
+        val days = Math.round((goal - last) / slope).coerceIn(1, 730)
+        return GoalPace(reached = false, towards = true, eta = today.plusDays(days))
+    }
+
+    /** A Health Connect weight (always kg) in the profile's unit, to one decimal. */
+    fun weightIn(unit: String, kg: Double) = Math.round((if (unit == "lb") kg * 2.20462 else kg) * 10) / 10.0
+
     /** "08:30" -> 510 (minutes after midnight). */
     fun minutes(hhmm: String): Int = hhmm.substringBefore(':').toInt() * 60 + hhmm.substringAfter(':').toInt()
 

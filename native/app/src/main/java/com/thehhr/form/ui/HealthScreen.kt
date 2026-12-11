@@ -129,6 +129,8 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     var hc by remember(date) { mutableStateOf<com.thehhr.form.HealthSync.Activity?>(null) }
     // Sync can be on without the steps permission (switched on before it covered steps): offer Allow instead of a silent "—".
     var stepsAllowed by remember { mutableStateOf(true) }
+    // Recovery switched on before it covered blood pressure and weight: offer them on the Body section.
+    var vitalsAllowed by remember { mutableStateOf(true) }
     var readTick by remember { mutableStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(date, readTick) {
         val job = scope.launch {
@@ -136,10 +138,19 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 stepsAllowed = com.thehhr.form.HealthSync.stepsPermission in com.thehhr.form.HealthSync.granted(ctx)
                 hc = com.thehhr.form.HealthSync.activity(ctx, ld, windows)
             }
+            if (vm.device.recoveryEnabled) {
+                vitalsAllowed = com.thehhr.form.HealthSync.granted(ctx).any { it in com.thehhr.form.HealthSync.vitalsPermissions }
+            }
         }
         onPauseOrDispose { job.cancel() }
     }
     val askSteps = androidx.activity.compose.rememberLauncherForActivityResult(com.thehhr.form.HealthSync.permissionContract()) { readTick++ }
+    val askVitals = androidx.activity.compose.rememberLauncherForActivityResult(com.thehhr.form.HealthSync.permissionContract()) {
+        readTick++; com.thehhr.form.HealthSync.syncRecovery(vm)
+    }
+    var editingGoals by remember { mutableStateOf(false) }
+    val stepGoal = HealthLogic.stepGoal(health)
+    val sleepGoal = HealthLogic.sleepGoal(health)
     val entered = health.manual[date]
     val hcSteps = hc?.steps
     val steps = entered?.steps?.toLong() ?: hcSteps
@@ -192,12 +203,15 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 var i = 0
                 Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
                     GroupedItem(i++, rows, onClick = { entering = "steps" }, leading = { HealthBadge(Icons.AutoMirrored.Rounded.DirectionsWalk) },
-                        supporting = { Text(when {
-                            entered?.steps != null -> "Entered by you" + (hcSteps?.let { " · Health Connect: ${"%,d".format(it)}" } ?: "")
-                            steps != null -> "From Health Connect"
-                            vm.device.healthEnabled && !stepsAllowed -> "Allow Health Connect to count them, or tap to enter"
-                            else -> "Not recorded · tap to enter"
-                        }) },
+                        supporting = { Column {
+                            Text(when {
+                                entered?.steps != null -> "Entered by you" + (hcSteps?.let { " · Health Connect: ${"%,d".format(it)}" } ?: "")
+                                steps != null -> "From Health Connect · goal ${"%,d".format(stepGoal)}"
+                                vm.device.healthEnabled && !stepsAllowed -> "Allow Health Connect to count them, or tap to enter"
+                                else -> "Not recorded · tap to enter"
+                            })
+                            if (steps != null) GoalBar(steps.toFloat() / stepGoal)
+                        } },
                         trailing = {
                             if (vm.device.healthEnabled && !stepsAllowed && steps == null)
                                 FilledTonalButton(onClick = { askSteps.launch(com.thehhr.form.HealthSync.activityRequest(ctx)) }, shapes = ButtonDefaults.shapes()) { Text("Allow") }
@@ -213,10 +227,13 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                         trailing = { EditIcon("Edit calories burned") { entering = "burn" } },
                     ) { Text(burn?.let { "${com.thehhr.form.data.jsRound(it)} kcal burned" } ?: "Calories burned", style = MaterialTheme.typography.titleMediumEmphasized) }
                     GroupedItem(i++, rows, onClick = { editingSleep = true }, leading = { HealthBadge(Icons.Rounded.Bedtime) },
-                        supporting = { Text(night?.let { n ->
-                            listOfNotNull(n.bedtime?.let { b -> n.wake?.let { w -> "$b – $w" } }, if (n.entered) "entered by you" else "from Health Connect")
-                                .joinToString(" · ").replaceFirstChar { it.uppercase() }
-                        } ?: "Not recorded · tap to enter") },
+                        supporting = { Column {
+                            Text(night?.let { n ->
+                                listOfNotNull(n.bedtime?.let { b -> n.wake?.let { w -> "$b – $w" } }, if (n.entered) "entered by you" else "from Health Connect",
+                                    "goal ${HealthTrends.duration(sleepGoal)}").joinToString(" · ").replaceFirstChar { it.uppercase() }
+                            } ?: "Not recorded · tap to enter")
+                            night?.let { GoalBar(it.minutes.toFloat() / sleepGoal) }
+                        } },
                         trailing = { EditIcon("Edit sleep") { editingSleep = true } },
                     ) { Text(night?.let { "${HealthTrends.duration(it.minutes)} sleep" } ?: "Sleep", style = MaterialTheme.typography.titleMediumEmphasized) }
                     GroupedItem(i++, rows, onClick = { entering = "rhr" }, leading = { HealthBadge(Icons.Rounded.MonitorHeart) },
@@ -242,6 +259,13 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 }
             }
 
+            item(key = "goals") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = { editingGoals = true }) {
+                        Text("Goals · ${"%,d".format(stepGoal)} steps · ${HealthTrends.duration(sleepGoal)} sleep")
+                    }
+                }
+            }
             // The day's doses: take one here (or from its reminder); tap a row to edit the medication.
             item(key = "med-title") { SectionTitle("Medications") { TextButton(shapes = ButtonDefaults.shapes(), onClick = { med = Medication("", "") }) { Text("Add") } } }
             itemsIndexed(doses, key = { _, d -> "dose-${d.med.id}-${d.time}" }) { i, d ->
@@ -344,7 +368,23 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
             }
             if (shown == 2) {
             item(key = "body-title") { SectionTitle("Measurements") { TextButton(shapes = ButtonDefaults.shapes(), onClick = { measuring = true }) { Text("Log") } } }
-            if (weight.points.size >= 2) item(key = "weight") { TrendCard(weight, Modifier.padding(bottom = 12.dp)) }
+            if (vm.device.recoveryEnabled && !vitalsAllowed) item(key = "vitals-allow") {
+                GroupedItem(0, 1, modifier = Modifier.padding(bottom = 12.dp), supporting = { Text("From a blood pressure cuff or a smart scale, through Health Connect") },
+                    trailing = { FilledTonalButton(onClick = { askVitals.launch(com.thehhr.form.HealthSync.vitalsPermissions) }, shapes = ButtonDefaults.shapes()) { Text("Allow") } },
+                ) { Text("Blood pressure and weight", style = MaterialTheme.typography.titleMedium) }
+            }
+            // Weight against the profile's goal weight: a dashed goal line, and when it would be reached at the recent rate.
+            if (weight.points.size >= 2) item(key = "weight") {
+                val goalW = vm.data.profile.goalWeight
+                val pace = remember(weight, goalW) { HealthLogic.goalPace(weight.points, goalW, today, near = if (units.weight == "lb") 0.5 else 0.25) }
+                val g = "Goal ${num(goalW)} ${units.weight}"
+                TrendCard(weight, Modifier.padding(bottom = 12.dp), lowerIsBetter = goalW < weight.points.last().second, goal = goalW, note = when {
+                    pace == null -> g
+                    pace.reached -> "$g · reached"
+                    pace.eta != null -> "$g · about ${displayDate(pace.eta.toString())} at this rate"
+                    else -> "$g · moving away from it lately"
+                })
+            }
             itemsIndexed(measures, key = { _, m -> "m-${m.first.label}" }) { i, (t, lowerIsBetter) ->
                 val first = t.points.first(); val last = t.points.last()
                 GroupedItem(i, measures.size, supporting = { Text("${num(last.second)} ${t.unit} · ${displayDate(last.first)}") },
@@ -401,6 +441,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
         }
     }
     if (checkingIn) CheckInSheet(vm, date) { checkingIn = false }
+    if (editingGoals) GoalsSheet(vm) { editingGoals = false }
     when (entering) {
         "steps" -> EnterNumberSheet("Steps · ${dayName(vm, date)}", hcSteps?.let { "Health Connect counted ${"%,d".format(it)}." }, "Steps", "steps",
             entered?.steps, 0..200_000, "Use Health Connect's count", { n -> vm.saveManual(date) { it.copy(steps = n) } },
@@ -420,6 +461,37 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     med?.let { m -> MedicationSheet(vm, m) { med = null } }
     if (pickingPeriod) PastDateDialog(today, { pickingPeriod = false }) { vm.logPeriodStart(it.toString()); pickingPeriod = false }
     habit?.let { x -> HabitSheet(vm, x) { habit = null } }
+}
+
+/** Progress toward a daily goal under a row's text: wavy, gliding with the theme spring. */
+@Composable
+private fun GoalBar(fraction: Float) {
+    androidx.compose.material3.LinearWavyProgressIndicator(progress = eased(fraction).let { v -> { v } }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+}
+
+/** Daily step and sleep goals; Default clears both back to 8,000 steps and 8 hours. */
+@Composable
+private fun GoalsSheet(vm: FormStore, onDismiss: () -> Unit) {
+    val h = vm.data.health
+    var steps by remember { mutableStateOf(HealthLogic.stepGoal(h).toString()) }
+    var sleepH by remember { androidx.compose.runtime.mutableDoubleStateOf(HealthLogic.sleepGoal(h) / 60.0) }
+    FormSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        Column(Modifier.imePadding().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Daily goals", style = MaterialTheme.typography.titleMediumEmphasized)
+            OutlinedTextField(steps, { v -> steps = v.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("Steps") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            FieldLabel("Sleep (hours)")
+            StepperField(sleepH, "hours of sleep", 0.5, 4.0..12.0, { sleepH = it }, Modifier.fillMaxWidth())
+            val n = steps.toIntOrNull()?.takeIf { it in 100..100_000 }
+            Button(onClick = { close { vm.saveGoals(n, Math.round(sleepH * 60).toInt()) } }, enabled = n != null, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)) {
+                Text("Save", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight))
+            }
+            TextButton(shapes = ButtonDefaults.shapes(), onClick = { close { vm.saveGoals(null, null) } },
+                modifier = Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally)) { Text("Use the defaults") }
+        }
+    }
 }
 
 /** A row's icon on a tonal cookie, like the day rows on Home; [highlighted] (a dose taken) uses the tertiary container. */
