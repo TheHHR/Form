@@ -79,6 +79,10 @@ object HealthLogic {
     /** Minutes asleep from bedtime to wake ("23:40" to "07:00" is 440): crosses midnight when wake is earlier. */
     fun sleepBetween(bed: String, wake: String): Int = (minutes(wake) - minutes(bed) + 24 * 60) % (24 * 60)
 
+    /** health.md's key for a workout's heart rate: its start, local time, "yyyy-MM-dd HH:mm". */
+    fun workoutKey(startMs: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
+        java.time.Instant.ofEpochMilli(startMs).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+
     /** "08:30" -> 510 (minutes after midnight). */
     fun minutes(hhmm: String): Int = hhmm.substringBefore(':').toInt() * 60 + hhmm.substringAfter(':').toInt()
 

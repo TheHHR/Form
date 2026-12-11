@@ -3,6 +3,7 @@
 package com.thehhr.form.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -84,6 +85,7 @@ import com.thehhr.form.data.jsNumber
 @Composable
 fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     var date by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(startDate) }
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val ld = java.time.LocalDate.parse(date)
     val isToday = date == vm.todayKey
     val health = vm.data.health
@@ -105,8 +107,10 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     var remind by remember { mutableStateOf(vm.device.medReminders) }
     // Re-checked on every return (the user may have allowed notifications in system settings meanwhile).
     var notificationsOk by remember { mutableStateOf(true) }
+    var exactOk by remember { mutableStateOf(true) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         notificationsOk = com.thehhr.form.MedReminders.allowed(ctx)
+        exactOk = com.thehhr.form.Alarms.exactAllowed(ctx)
         onPauseOrDispose { }
     }
     val activity = androidx.activity.compose.LocalActivity.current
@@ -165,7 +169,18 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = { FormTopBar("Health", scroll, onBack = nav::pop) },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp)) {
+        // Three sections, like Plans: Today (the day: values, doses, habits), Trends (charts) and Body (logs and records).
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            ChoiceGroup(listOf(0 to "Today", 1 to "Trends", 2 to "Body"), section, { section = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            androidx.compose.animation.AnimatedContent(section, Modifier.weight(1f), transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (androidx.compose.animation.slideInHorizontally(slide) { it / 4 * dir } + androidx.compose.animation.fadeIn(fade)) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally(slide) { -it / 4 * dir } + androidx.compose.animation.fadeOut(fade))
+            }, label = "healthSection") { shown ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp)) {
+            if (shown == 0) {
             item(key = "nav") {
                 PeriodNav(if (isToday) "Today" else displayDate(date), "day", { date = ld.minusDays(1).toString() },
                     { date = ld.plusDays(1).toString() }, !isToday, onLabel = { date = vm.todayKey })
@@ -246,14 +261,23 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
             else {
                 if (doses.isEmpty()) item(key = "med-none") { EmptyNote("Nothing due this day.") }
                 item(key = "med-remind") {
-                    // Reminders on but notifications blocked would fail silently: say so, with a way to allow them.
+                    // Reminders on but notifications blocked would fail silently, and without "Alarms & reminders" access they can
+                    // come late: say so, with a way to allow each.
                     val blocked = remind && !notificationsOk
+                    val late = remind && notificationsOk && !exactOk
                     GroupedItem(0, 1, modifier = Modifier.padding(top = 12.dp), onClick = { remind = !remind; vm.device.medReminders = remind; com.thehhr.form.MedReminders.schedule(ctx, vm) },
-                        supporting = { Text(if (blocked) "Notifications are off for Form, so reminders can't show" else "A notification when a dose is due, with Taken",
-                            color = if (blocked) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified) },
+                        supporting = { Text(when {
+                            blocked -> "Notifications are off for Form, so reminders can't show"
+                            late -> "Turn on Alarms & reminders so they come on time"
+                            else -> "A notification when a dose is due, with Taken and Snooze"
+                        }, color = if (blocked || late) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified) },
                         trailing = {
-                            if (blocked) FilledTonalButton(onClick = {
-                                if (android.os.Build.VERSION.SDK_INT >= 33) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) else openNotificationSettings(ctx)
+                            if (blocked || late) FilledTonalButton(onClick = {
+                                when {
+                                    late -> com.thehhr.form.Alarms.openAccess(ctx)
+                                    android.os.Build.VERSION.SDK_INT >= 33 -> askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    else -> openNotificationSettings(ctx)
+                                }
                             }, shapes = ButtonDefaults.shapes()) { Text("Allow") }
                             else androidx.compose.material3.Switch(remind, onCheckedChange = null)
                         }) { Text("Reminders") }
@@ -274,7 +298,8 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
             }
             if (health.habits.isEmpty()) item(key = "habit-empty") { EmptyNote("Add a habit (stretch, read, no sugar…) to tick it off each day.") }
 
-            item(key = "trends-title") { SectionTitle("Trends") }
+            }
+            if (shown == 1) {
             if (!vm.device.recoveryEnabled) item(key = "sleep-setup") {
                 Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
@@ -292,7 +317,9 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                 EmptyNote("Sleep, resting heart rate and mood show as trends after two days.")
             }
 
-            item(key = "body-title") { SectionTitle("Body") { TextButton(shapes = ButtonDefaults.shapes(), onClick = { measuring = true }) { Text("Log") } } }
+            }
+            if (shown == 2) {
+            item(key = "body-title") { SectionTitle("Measurements") { TextButton(shapes = ButtonDefaults.shapes(), onClick = { measuring = true }) { Text("Log") } } }
             if (weight.points.size >= 2) item(key = "weight") { TrendCard(weight, Modifier.padding(bottom = 12.dp)) }
             itemsIndexed(measures, key = { _, m -> "m-${m.first.label}" }) { i, (t, lowerIsBetter) ->
                 val first = t.points.first(); val last = t.points.last()
@@ -343,6 +370,9 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                     ) { Text("Period started ${displayDate(d)}", style = MaterialTheme.typography.titleMedium) }
                 }
                 if (recent.isEmpty()) item(key = "cycle-empty") { EmptyNote("Log when your last period started; two or more make the prediction yours.") }
+            }
+            }
+        }
             }
         }
     }

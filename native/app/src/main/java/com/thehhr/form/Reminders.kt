@@ -48,9 +48,8 @@ object Reminders {
         if (!at.isAfter(now)) at = at.plusDays(1)
         val millis = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         // Exact: an inexact window is deferred by Doze and app-standby buckets (hours for a rarely opened app), which
-        // looked like "no reminder". USE_EXACT_ALARM covers 13+; 12 falls back to allow-while-idle if not granted.
-        if (android.os.Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi(ctx))
-        else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi(ctx))
+        // looked like "no reminder". Without "Alarms & reminders" access it falls back to inexact (see Alarms).
+        Alarms.set(ctx, millis, pi(ctx))
     }
 
     fun cancel(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(20) }
@@ -86,7 +85,8 @@ class ReminderReceiver : BroadcastReceiver() {
 /** Alarms don't survive reboots or app updates; re-arm them. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+        // Also when "Alarms & reminders" access changes: alarms set while it was off were inexact.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED || intent.action == Alarms.ACCESS_CHANGED) {
             Reminders.schedule(ctx, DeviceStore(ctx))
             // Medication times live in the vault, so this one waits for it to load.
             val store = FormStore.get(ctx)

@@ -231,6 +231,16 @@ private fun ReminderSettings(vm: FormStore) {
         Text("Reminder time")
     }
     CalendarSwitch(vm)
+    // Without "Alarms & reminders" access Android may hold reminders back (they came late): offer the system switch.
+    var exactOk by remember { mutableStateOf(true) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        exactOk = com.thehhr.form.Alarms.exactAllowed(ctx) // FormStore.onResume re-arms the reminders once it's granted
+        onPauseOrDispose { }
+    }
+    if (!exactOk) GroupedItem(0, 1, modifier = Modifier.padding(top = 12.dp),
+        supporting = { Text("Allow Alarms & reminders so workout and medication reminders come on time", color = MaterialTheme.colorScheme.error) },
+        trailing = { FilledTonalButton(onClick = { com.thehhr.form.Alarms.openAccess(ctx) }, shapes = androidx.compose.material3.ButtonDefaults.shapes()) { Text("Allow") } },
+    ) { Text("On-time reminders") }
     if (picking) TimeDialog(minutes, { picking = false }) { minutes = it; vm.device.reminderMinutes = it; apply(); picking = false }
 }
 

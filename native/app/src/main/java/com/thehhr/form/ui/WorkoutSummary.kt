@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -107,12 +110,48 @@ fun WorkoutSummarySheet(vm: FormStore, s: WorkoutSummary) {
                     }
                 }
             }
+            // Heart rate from Health Connect (Recovery on): it arrives once the watch has synced, so it may appear a moment later.
+            val start = s.logs.firstNotNullOfOrNull { it.sessionId?.toLongOrNull() }
+            val heart = start?.let { vm.data.health.workouts[com.thehhr.form.data.HealthLogic.workoutKey(it)] }
+            androidx.compose.animation.AnimatedVisibility(heart != null,
+                enter = androidx.compose.animation.fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + androidx.compose.animation.expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+                heart?.let { HeartCard(it, Modifier.padding(top = 12.dp)) }
+            }
             // M3 sheets put the action at the bottom, full width, like Save in the meal editor; hide() slides the sheet away first.
             Spacer(Modifier.height(24.dp))
             Button(
                 onClick = { scope.launch { state.hide() }.invokeOnCompletion { vm.finished = null } }, shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().height(ButtonDefaults.MediumContainerHeight),
             ) { Text("Done", style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)) }
+        }
+    }
+}
+
+/** Average and peak heart rate, and minutes in each zone (50–60% up to 90%+ of max) as one segmented bar. */
+@Composable
+fun HeartCard(h: com.thehhr.form.data.WorkoutHeart, modifier: Modifier = Modifier) {
+    Card(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(MaterialTheme.colorScheme.error.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MonitorHeart, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${h.avg} bpm average", style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text("Peak ${h.peak} bpm", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (h.zoneMin.any { it > 0 }) {
+                Row(Modifier.fillMaxWidth().height(10.dp).clip(androidx.compose.foundation.shape.CircleShape), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    h.zoneMin.forEachIndexed { i, m ->
+                        if (m > 0) Box(Modifier.weight(m.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.error.copy(alpha = 0.25f + 0.75f * i / 4)))
+                    }
+                }
+                Text("Zones 1–5: " + h.zoneMin.joinToString(" · ") { "$it" } + " min", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

@@ -84,4 +84,11 @@ class HealthLogicTest {
         assertEquals(90, HealthLogic.sleepBetween("13:00", "14:30"))
         assertEquals(listOf("2026-12-05" to 7.3, "2026-12-06" to 7.0), com.thehhr.form.ui.HealthTrends.sleep(h).points)
     }
+
+    @Test fun workoutHeartKeyIsTheLocalStartMinute() {
+        // 2026-12-05 07:30:45 UTC
+        val start = java.time.LocalDateTime.of(2026, 12, 5, 7, 30, 45).toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        assertEquals("2026-12-05 07:30", HealthLogic.workoutKey(start, java.time.ZoneOffset.UTC))
+        assertEquals("2026-12-05 11:00", HealthLogic.workoutKey(start, java.time.ZoneId.of("Asia/Yerevan"))) // UTC+4, rounded down
+    }
 }

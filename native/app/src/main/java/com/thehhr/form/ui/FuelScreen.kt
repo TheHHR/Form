@@ -404,8 +404,10 @@ private fun ActivityCard(vm: FormStore, nav: Nav, date: String) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(s.name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        Text("${minutes(s.minutes)} · ${s.sets} ${if (s.sets == 1) "set" else "sets"}",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Average heart rate when Health Connect has it (Recovery on).
+                        val heart = s.start?.let { vm.data.health.workouts[HealthLogic.workoutKey(it)] }
+                        Text("${minutes(s.minutes)} · ${s.sets} ${if (s.sets == 1) "set" else "sets"}" + (heart?.let { " · ${it.avg} bpm avg" } ?: ""),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                     // "~" marks Form's estimate; a watch's measured burn shows bare.
                     Text("${if (estimate) "~" else ""}${jsRound(burns[i])} kcal", style = MaterialTheme.typography.titleSmallEmphasized)

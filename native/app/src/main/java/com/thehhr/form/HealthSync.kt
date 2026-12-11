@@ -147,6 +147,25 @@ object HealthSync {
                 recovery(store.app, d)?.let { store.saveRecovery(d.toString(), it) }
             }
             store.device.recoveryBackfilled = true
+            fillWorkoutHearts(store)
+        }
+    }
+
+    /**
+     * Heart rate for the last two days' workouts that have none yet: a watch often syncs after Finish, so the read made
+     * then came up empty. Runs with the recovery sync (app start and every return to the app).
+     */
+    private suspend fun fillWorkoutHearts(store: FormStore) {
+        val today = LocalDate.now()
+        for (day in listOf(today, today.minusDays(1))) {
+            // Only the session windows matter here, not the burn, so any weight does.
+            for (s in com.thehhr.form.data.WorkoutLogic.daySessions(store.data, day.toString(), 70.0)) {
+                val start = s.start ?: continue
+                val end = s.end ?: continue
+                val key = com.thehhr.form.data.HealthLogic.workoutKey(start)
+                if (key in store.data.health.workouts || end - start < 60_000) continue
+                workoutHeart(store.app, start, end, store.data.profile.age)?.let { store.saveWorkoutHeart(key, it) }
+            }
         }
     }
 
@@ -157,8 +176,7 @@ object HealthSync {
         store.launch {
             val start = w.startedAt
             val heart = workoutHeart(store.app, start, maxOf(end, start + 60_000), age) ?: return@launch
-            val key = Instant.ofEpochMilli(start).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-            store.saveWorkoutHeart(key, heart)
+            store.saveWorkoutHeart(com.thehhr.form.data.HealthLogic.workoutKey(start), heart)
         }
     }
 

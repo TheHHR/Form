@@ -292,7 +292,8 @@ class FormStore private constructor(val app: Application) {
 
     /** Picks up edits made outside the app (another device syncing the folder, a text editor). */
     fun onResume() {
-        if (status == Status.Ready) { completeExpiredSetTimer(); HealthSync.syncRecovery(this) }
+        // Re-arm both reminders: "Alarms & reminders" may have been turned on in system settings meanwhile.
+        if (status == Status.Ready) { completeExpiredSetTimer(); HealthSync.syncRecovery(this); Reminders.schedule(app, device); MedReminders.schedule(app, this) }
         if (status != Status.Ready || pending.isNotEmpty()) return
         scope.launch {
             val texts = runCatching { withContext(Dispatchers.IO) { VaultFile.entries.associateWith { vault.read(it.fileName) } } }.getOrNull() ?: return@launch
