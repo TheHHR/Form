@@ -16,7 +16,7 @@ import java.io.IOException
  * in-place upgrade keeps the folder grant and nothing needs re-picking.
  */
 class SafVault(private val context: Context) {
-    companion object { const val LOCAL_TAKEN = "local_taken" }
+    companion object { const val LOCAL_TAKEN = "local_taken"; const val PHOTOS = "photos" }
 
     private val prefs = context.getSharedPreferences("saf_vault", Context.MODE_PRIVATE)
     private val resolver get() = context.contentResolver
@@ -126,6 +126,56 @@ class SafVault(private val context: Context) {
         }
         val out = resolver.openOutputStream(doc, "wt") ?: throw IOException("Can't write $name")
         out.use { it.write(text.toByteArray(Charsets.UTF_8)); it.flush() }
+    }
+
+    // ---------------------------------------------------------------- progress photos
+
+    /**
+     * Progress photos, newest first: (file name, uri) in the vault's "photos" folder. In a picked folder they're JPEGs
+     * beside a ".nomedia", so galleries and photo backups skip them; in the default Documents/Form they're stored as
+     * ".formphoto" (not an image type), since MediaStore would otherwise list them as photos.
+     */
+    fun photos(): List<Pair<String, Uri>> {
+        val all = if (local) {
+            val cursor = resolver.query(localFiles, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=?", arrayOf("$localDir$PHOTOS/"), null) ?: throw IOException("Can't list photos")
+            cursor.use { c -> buildList { while (c.moveToNext()) add(c.getString(1) to ContentUris.withAppendedId(localFiles, c.getLong(0))) } }
+        } else {
+            val tree = requireTree()
+            val dir = findChild(tree, PHOTOS) ?: return emptyList()
+            children(tree, dir)
+        }
+        return all.filter { (name, _) -> name.endsWith(".jpg") || name.endsWith(".formphoto") }.sortedByDescending { it.first }
+    }
+
+    fun addPhoto(name: String, jpeg: ByteArray) {
+        val doc = if (local) {
+            resolver.insert(localFiles, ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.formphoto")
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$localDir$PHOTOS/")
+            }) ?: throw IOException("Can't save the photo")
+        } else {
+            val tree = requireTree()
+            val dir = findChild(tree, PHOTOS)
+                ?: DocumentsContract.createDocument(resolver, rootDoc(tree), DocumentsContract.Document.MIME_TYPE_DIR, PHOTOS)
+                ?: throw IOException("Can't create the photos folder")
+            if (children(tree, dir).none { it.first == ".nomedia" }) runCatching { DocumentsContract.createDocument(resolver, dir, "application/octet-stream", ".nomedia") }
+            DocumentsContract.createDocument(resolver, dir, "image/jpeg", "$name.jpg") ?: throw IOException("Can't save the photo")
+        }
+        (resolver.openOutputStream(doc, "w") ?: throw IOException("Can't save the photo")).use { it.write(jpeg); it.flush() }
+    }
+
+    fun deletePhoto(uri: Uri) {
+        if (local) resolver.delete(uri, null, null) else DocumentsContract.deleteDocument(resolver, uri)
+    }
+
+    /** (name, uri) of everything in [dir], a folder inside [tree]. */
+    private fun children(tree: Uri, dir: Uri): List<Pair<String, Uri>> {
+        val list = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(dir))
+        val cursor = resolver.query(list, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?: throw IOException("Can't list $PHOTOS")
+        return cursor.use { c -> buildList { while (c.moveToNext()) add(c.getString(1) to DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))) } }
     }
 
     /** Copy of a file's previous content in app storage before the first overwrite of a session. */

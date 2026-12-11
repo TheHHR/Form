@@ -70,6 +70,27 @@ object AiVision {
         return FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", File(dir, "meal.jpg"))
     }
 
+    /** For progress photos: up to [max] px on the long side, turned upright from the camera's EXIF orientation, JPEG 88. */
+    fun loadUpright(ctx: Context, uri: Uri, max: Int = 1600): ByteArray? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= max) sample *= 2
+        val raw = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
+        val turn = ctx.contentResolver.openInputStream(uri)?.use {
+            when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } ?: 0f
+        val scale = (max.toFloat() / maxOf(raw.width, raw.height)).coerceAtMost(1f)
+        val m = android.graphics.Matrix().apply { postScale(scale, scale); postRotate(turn) }
+        val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+    }.getOrNull()
+
     /** Downscales to 1024 px on the long side, JPEG 85: small enough for any provider's request limit. */
     fun loadJpeg(ctx: Context, uri: Uri, max: Int = 1024): ByteArray? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

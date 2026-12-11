@@ -72,6 +72,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
@@ -155,6 +156,25 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     }
     var editingGoals by remember { mutableStateOf(false) }
     var pickingFastGoal by remember { mutableStateOf(false) }
+    // Progress photos (Body): listed from the vault folder off the main thread; re-listed after an add or delete.
+    var photos by remember { mutableStateOf<List<Pair<String, android.net.Uri>>>(emptyList()) }
+    var photoTick by remember { mutableIntStateOf(0) }
+    var viewing by remember { mutableStateOf<Pair<String, android.net.Uri>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(photoTick) { photos = vm.photos() }
+    fun savePhoto(uri: android.net.Uri) {
+        scope.launch {
+            val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.thehhr.form.data.AiVision.loadUpright(ctx, uri) }
+            if (jpeg == null) { vm.message = "Couldn't read that photo"; return@launch }
+            if (vm.addPhoto(jpeg)) { photoTick++; vm.message = "Photo saved" }
+        }
+    }
+    val cameraUri = remember { com.thehhr.form.data.AiVision.photoUri(ctx) }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) savePhoto(cameraUri)
+    }
+    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(::savePhoto)
+    }
     val stepGoal = HealthLogic.stepGoal(health)
     val sleepGoal = HealthLogic.sleepGoal(health)
     val entered = health.manual[date]
@@ -449,6 +469,33 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
             }
             if (weight.points.size < 2 && measures.isEmpty()) item(key = "body-empty") { EmptyNote("Log your weight and measurements to see them change.") }
 
+            // Progress photos: saved in the Form folder's photos (kept out of the gallery); the newest first.
+            item(key = "photos-title") {
+                SectionTitle("Progress photos") {
+                    Row {
+                        TextButton(shapes = ButtonDefaults.shapes(), onClick = {
+                            gallery.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }) { Text("Gallery") }
+                        TextButton(shapes = ButtonDefaults.shapes(), onClick = { camera.launch(cameraUri) }) { Text("Camera") }
+                    }
+                }
+            }
+            item(key = "photos") {
+                if (photos.isEmpty()) EmptyNote("Add a photo now and then to see the change. They're saved in your Form folder (photos) and kept out of the gallery.")
+                else androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(photos.size, key = { photos[it].first }) { i ->
+                        val p = photos[i]
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                            coil3.compose.AsyncImage(model = p.second.toString(), contentDescription = "Progress photo, ${photoDay(p.first)}",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(width = 96.dp, height = 128.dp).clip(MaterialTheme.shapes.large)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { viewing = p })
+                            Text(photoDay(p.first), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
             item(key = "bp-title") { SectionTitle("Blood pressure") { TextButton(shapes = ButtonDefaults.shapes(), onClick = { loggingBp = true }) { Text("Log") } } }
             itemsIndexed(readings, key = { _, r -> "bp-${r.key}" }) { i, (day, bp) ->
                 val cat = HealthLogic.bpCategory(bp.systolic, bp.diastolic)
@@ -498,6 +545,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     }
     if (checkingIn) CheckInSheet(vm, date) { checkingIn = false }
     if (editingGoals) GoalsSheet(vm) { editingGoals = false }
+    viewing?.let { p -> PhotoViewer(p, onClose = { viewing = null }) { scope.launch { if (vm.deletePhoto(p.second)) { viewing = null; photoTick++ } } } }
     if (pickingFastGoal) FormSheet(onDismissRequest = { pickingFastGoal = false }) {
         val close = LocalSheetClose.current
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -525,6 +573,37 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     med?.let { m -> MedicationSheet(vm, m) { med = null } }
     if (pickingPeriod) PastDateDialog(today, { pickingPeriod = false }) { vm.logPeriodStart(it.toString()); pickingPeriod = false }
     habit?.let { x -> HabitSheet(vm, x) { habit = null } }
+}
+
+/** "2026-12-05-083012" (a photo's file name) -> its date as the app writes dates. */
+private fun photoDay(name: String) = displayDate(name.take(10))
+
+/** One progress photo, full screen, with its date and Delete (asks first: a photo can't be brought back). */
+@Composable
+private fun PhotoViewer(p: Pair<String, android.net.Uri>, onClose: () -> Unit, onDelete: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                coil3.compose.AsyncImage(model = p.second.toString(), contentDescription = "Progress photo, ${photoDay(p.first)}",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.extraLarge))
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(photoDay(p.first), Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
+                    TextButton(shapes = ButtonDefaults.shapes(), onClick = { confirm = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
+                    FilledTonalButton(onClick = onClose, shapes = ButtonDefaults.shapes()) { Text("Close") }
+                }
+            }
+        }
+    }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Delete this photo?") },
+        text = { Text("It's removed from your Form folder.") },
+        confirmButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { confirm = false; onDelete() },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") } },
+        dismissButton = { TextButton(shapes = ButtonDefaults.shapes(), onClick = { confirm = false }) { Text("Cancel") } },
+    )
 }
 
 /** Progress toward a daily goal under a row's text: wavy, gliding with the theme spring. */

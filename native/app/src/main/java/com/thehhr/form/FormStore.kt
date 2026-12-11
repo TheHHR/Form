@@ -585,6 +585,21 @@ class FormStore private constructor(val app: Application) {
         d.copy(health = d.health.copy(manual = if (next.isEmpty) d.health.manual - date else d.health.manual + (date to next)))
     }
 
+    // ------------------------------------------------------------------ progress photos (vault "photos" folder)
+
+    suspend fun photos(): List<Pair<String, android.net.Uri>> =
+        withContext(Dispatchers.IO) { runCatching { vault.photos() }.getOrDefault(emptyList()) }
+
+    /** Saves [jpeg] as a progress photo named by the time; false (with a message) when the folder refused it. */
+    suspend fun addPhoto(jpeg: ByteArray): Boolean {
+        val name = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"))
+        val ok = withContext(Dispatchers.IO) { runCatching { vault.addPhoto(name, jpeg) }.isSuccess }
+        if (!ok) message = "Couldn't save the photo to your Form folder"
+        return ok
+    }
+
+    suspend fun deletePhoto(uri: android.net.Uri): Boolean = withContext(Dispatchers.IO) { runCatching { vault.deletePhoto(uri) }.isSuccess }
+
     /** Starts a fast now (one at a time); its goal alarm is set. */
     fun startFast() {
         if (HealthLogic.ongoingFast(data.health) != null) return
