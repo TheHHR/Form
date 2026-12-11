@@ -109,9 +109,12 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
         notificationsOk = com.thehhr.form.MedReminders.allowed(ctx)
         onPauseOrDispose { }
     }
+    val activity = androidx.activity.compose.LocalActivity.current
     val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
         notificationsOk = ok || com.thehhr.form.MedReminders.allowed(ctx)
-        if (!notificationsOk) openNotificationSettings(ctx) // asked before and refused: only system settings can turn them on
+        // A first "Don't allow" can be asked again later; only when Android won't ask any more do system settings open.
+        val canAskAgain = activity?.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS) == true
+        if (!notificationsOk && !canAskAgain) openNotificationSettings(ctx)
     }
     var pickingPeriod by remember { mutableStateOf(false) }
     // The day's Health Connect activity, re-read on every return to the app (steps keep counting), as Home does. Read with

@@ -133,7 +133,6 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
     // Reads the tick (so clocks redraw 4× a second) but returns the real time: right after a state change the last tick
     // is up to 250 ms old, which drew a rest that had just ended as "Rest 0:01" and a just-started set clock below zero.
     val clockNow = { maxOf(now, System.currentTimeMillis()) }
-    RestCue(vm, w)
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -212,9 +211,13 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
     )
 }
 
-/** Beep + vibrate once when the rest countdown reaches zero. */
+/**
+ * Beep + vibrate once when the rest countdown reaches zero. Composed by the main screen for as long as a workout exists,
+ * not by the workout view: with the workout tucked away or a pushed screen (Details, Library) on top, the rest alarm stays
+ * quiet while Form is visible, so this is the only cue then.
+ */
 @Composable
-private fun RestCue(vm: FormStore, w: ActiveWorkout) {
+fun RestCue(vm: FormStore, w: ActiveWorkout) {
     val rest = w.rest
     val context = LocalContext.current
     LaunchedEffect(rest?.endsAt, rest?.pausedRemaining) {

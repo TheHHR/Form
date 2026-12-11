@@ -59,8 +59,9 @@ object MedReminders {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Medication reminders", NotificationManager.IMPORTANCE_HIGH)
             .apply { description = "When a dose is due" })
+        // The data URI makes each day's intent its own: yesterday's 08:00 "Taken" must not tick today's dose.
         val taken = PendingIntent.getBroadcast(ctx, id(time),
-            Intent(ctx, MedTakenReceiver::class.java).putExtra(EXTRA_DATE, date).putExtra(EXTRA_TIME, time),
+            Intent(ctx, MedTakenReceiver::class.java).setData(android.net.Uri.parse("form-dose://$date/$time")).putExtra(EXTRA_DATE, date).putExtra(EXTRA_TIME, time),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_stat_form)

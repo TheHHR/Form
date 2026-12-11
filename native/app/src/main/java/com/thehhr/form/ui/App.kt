@@ -156,6 +156,7 @@ private fun MainScreen(vm: FormStore) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val nav = vm.nav // process-level, so rotation or activity recreation keeps the open screen (and library search)
     nav.selectTab = { tab = it }
+    vm.workout?.let { RestCue(vm, it) } // rest-over cue on every screen, not only while the workout view shows
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) {
         val m = vm.message ?: return@LaunchedEffect
