@@ -62,6 +62,10 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialShapes
@@ -199,9 +203,15 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
             // The day as one segmented group. Every measured value says where it came from and can be corrected by hand.
             item(key = "day") {
                 val showCycle = cycleOn && isToday && cycle != null
-                val rows = 5 + (if (showCycle) 1 else 0)
+                val ready = remember(health, vm.data.logs, date) { HealthLogic.readiness(health, vm.data.logs, ld) }
+                val rows = 5 + (if (showCycle) 1 else 0) + (if (ready != null) 1 else 0)
                 var i = 0
                 Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+                    // Readiness first: sleep and resting heart rate against your own last two weeks (an estimate).
+                    if (ready != null) GroupedItem(i++, rows, leading = { HealthBadge(Icons.Rounded.Bolt, highlighted = ready.level == 1) },
+                        supporting = { Text(ready.reasons.joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { "Sleep and resting heart rate look like your usual" }) },
+                        trailing = { LevelChip(when (ready.level) { 1 -> "Go"; -1 -> "Easy"; else -> "Steady" }, when (ready.level) { 1 -> 0; -1 -> 2; else -> 1 }) },
+                    ) { Text(ready.label, style = MaterialTheme.typography.titleMediumEmphasized) }
                     GroupedItem(i++, rows, onClick = { entering = "steps" }, leading = { HealthBadge(Icons.AutoMirrored.Rounded.DirectionsWalk) },
                         supporting = { Column {
                             Text(when {
@@ -254,7 +264,7 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                     ) { Text(checkIn?.let { "Feeling ${HealthLogic.MOODS[it.mood - 1].lowercase()}" } ?: if (isToday) "How are you today?" else "No check-in",
                         style = MaterialTheme.typography.titleMediumEmphasized) }
                     if (showCycle && cycle != null) GroupedItem(i++, rows, leading = { HealthBadge(Icons.Rounded.CalendarMonth) },
-                        supporting = { Text("${cycle.phase} · next period ~${displayDate(cycle.nextStart.toString())}") },
+                        supporting = { Text("${cycle.phase} · next period ~${displayDate(cycle.nextStart.toString())}\n${HealthLogic.cycleHint(cycle.phase)}") },
                     ) { Text("Cycle day ${cycle.day}", style = MaterialTheme.typography.titleMediumEmphasized) }
                 }
             }
@@ -364,6 +374,24 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
             if (sleep.points.size < 2 && heart.points.size < 2 && mood.points.size < 2) item(key = "trends-empty") {
                 EmptyNote("Sleep, resting heart rate and mood show as trends after two days.")
             }
+            // Patterns in your check-ins against sleep and training (simple comparisons, not medical findings).
+            val found = HealthLogic.insights(health, vm.data.logs, today)
+            if (found.isNotEmpty()) item(key = "insights") {
+                Card(Modifier.fillMaxWidth().padding(top = 12.dp), shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer)) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Lightbulb, null, Modifier.size(20.dp))
+                            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                            Text("What your check-ins show", style = MaterialTheme.typography.labelLargeEmphasized)
+                        }
+                        found.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        Text("From the last 60 days. Patterns, not proof.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            // The last 7 full days in plain lines, to read here or share (with a doctor, a coach).
+            item(key = "week") { WeekReportCard(vm) }
 
             }
             if (shown == 2) {
@@ -686,6 +714,37 @@ private fun HabitSheet(vm: FormStore, x: Habit, onDismiss: () -> Unit) {
     }
 }
 
+/** The last 7 full days as lines, with Share. Steps come from Health Connect, read once when the card shows. */
+@Composable
+private fun WeekReportCard(vm: FormStore) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val today = java.time.LocalDate.now()
+    var steps by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (vm.device.healthEnabled) steps = (1..7).mapNotNull { i ->
+            val d = today.minusDays(i.toLong())
+            com.thehhr.form.HealthSync.activity(ctx, d)?.steps?.let { d.toString() to it }
+        }.toMap()
+    }
+    val lines = HealthLogic.weekReport(vm.data, steps, today)
+    val range = "${displayDate(today.minusDays(7).toString())} – ${displayDate(today.minusDays(1).toString())}"
+    Card(Modifier.fillMaxWidth().padding(top = 12.dp).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Last 7 days", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
+                    Text(range, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (lines.isNotEmpty()) FilledTonalButton(onClick = { shareText(ctx, "Form · $range", "Form · $range\n" + lines.joinToString("\n") { "• $it" }) },
+                    shapes = ButtonDefaults.shapes()) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); Text("Share") }
+            }
+            if (lines.isEmpty()) Text("Nothing logged in the last week yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
 /** Today's place in the cycle: the day and phase, then the next expected start (or how late it is). */
 @Composable
 fun CycleCard(c: HealthLogic.CycleInfo, modifier: Modifier = Modifier) {
@@ -694,6 +753,7 @@ fun CycleCard(c: HealthLogic.CycleInfo, modifier: Modifier = Modifier) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(c.phase, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary)
             Text("Day ${c.day}", style = MaterialTheme.typography.headlineSmallEmphasized)
+            Text(HealthLogic.cycleHint(c.phase), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             Text(when {
                 until > 1 -> "Next period around ${displayDate(c.nextStart.toString())}, in $until days"
                 until == 1 -> "Next period expected tomorrow"

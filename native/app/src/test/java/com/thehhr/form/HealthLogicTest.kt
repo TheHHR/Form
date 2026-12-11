@@ -125,4 +125,51 @@ class HealthLogicTest {
         assertEquals(176.4, HealthLogic.weightIn("lb", 80.0), 0.001)
         assertEquals(80.0, HealthLogic.weightIn("kg", 80.04), 0.001)
     }
+
+    private fun usualDays(date: LocalDate, sleep: Int, rhr: Int) =
+        (1..14).associate { date.minusDays(it.toLong()).toString() to com.thehhr.form.data.RecoveryDay(sleepMin = sleep, restingHr = rhr) }
+
+    @Test fun readinessComparesTheDayWithYourOwnTwoWeeks() {
+        val day = LocalDate.parse("2026-12-10")
+        val base = usualDays(day, 420, 55)
+        val rough = com.thehhr.form.data.HealthLog(recovery = base + (day.toString() to com.thehhr.form.data.RecoveryDay(sleepMin = 330, restingHr = 61)))
+        val r = HealthLogic.readiness(rough, emptyList(), day)!!
+        assertEquals(-1, r.level)
+        assertEquals(listOf("short sleep", "resting heart rate up 6"), r.reasons)
+        val fresh = com.thehhr.form.data.HealthLog(recovery = base + (day.toString() to com.thehhr.form.data.RecoveryDay(sleepMin = 480, restingHr = 52)))
+        assertEquals("Ready to train", HealthLogic.readiness(fresh, emptyList(), day)!!.label)
+        // Too little history to compare with: no verdict.
+        val young = com.thehhr.form.data.HealthLog(recovery = usualDays(day, 420, 55).entries.take(3).associate { it.toPair() } +
+            (day.toString() to com.thehhr.form.data.RecoveryDay(sleepMin = 300)))
+        assertEquals(null, HealthLogic.readiness(young, emptyList(), day))
+    }
+
+    @Test fun insightsNeedEnoughDaysOnBothSides() {
+        val today = LocalDate.parse("2026-12-10")
+        val d = (0 until 6).map { today.minusDays(it.toLong()).toString() }
+        // Three long nights with good moods, three short nights with low ones.
+        val recovery = d.mapIndexed { i, day -> day to com.thehhr.form.data.RecoveryDay(sleepMin = if (i < 3) 480 else 360) }.toMap()
+        val checkins = d.mapIndexed { i, day -> day to com.thehhr.form.data.CheckIn(if (i < 3) 4 else 2, 3) }.toMap()
+        val h = com.thehhr.form.data.HealthLog(recovery = recovery, checkins = checkins)
+        assertEquals(listOf("Mood is higher after 7+ hours of sleep (4.0 vs 2.0 of 5)"), HealthLogic.insights(h, emptyList(), today))
+        assertEquals(emptyList<String>(), HealthLogic.insights(h.copy(checkins = checkins.entries.take(4).associate { it.toPair() }), emptyList(), today))
+    }
+
+    @Test fun weekReportSumsTheLastSevenFullDays() {
+        val today = LocalDate.parse("2026-12-10")
+        val vitD = Medication("d", "Vitamin D", times = listOf("08:00"), since = "2026-11-01")
+        val data = com.thehhr.form.data.VaultData(
+            logs = listOf(com.thehhr.form.data.ProgressLog("a", "bench", "2026-12-08", sets = 4, sessionId = "1"),
+                com.thehhr.form.data.ProgressLog("b", "row", "2026-12-08", sets = 3, sessionId = "1"),
+                com.thehhr.form.data.ProgressLog("c", "squat", "2026-12-10", sets = 5, sessionId = "2")), // today: not counted
+            health = com.thehhr.form.data.HealthLog(
+                recovery = mapOf("2026-12-09" to com.thehhr.form.data.RecoveryDay(sleepMin = 420), "2026-12-08" to com.thehhr.form.data.RecoveryDay(sleepMin = 480)),
+                medications = listOf(vitD), doses = (3..9).map { DoseLog("2026-12-0$it", "d", "08:00", it % 2 == 1) }),
+        )
+        val lines = HealthLogic.weekReport(data, mapOf("2026-12-09" to 8000L, "2026-12-08" to 6000L), today)
+        assertEquals("Training: 1 session, 7 sets", lines[0])
+        assertEquals("Sleep: 7h 30m a night (2 nights)", lines[1])
+        assertEquals("Steps: 7,000 a day", lines[2])
+        assertEquals("Medication: 57% of doses taken (4 of 7)", lines[3])
+    }
 }

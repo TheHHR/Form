@@ -94,6 +94,9 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -441,8 +444,12 @@ private fun HealthGlance(vm: FormStore, date: String) {
     val mood = h.checkins[date]
     val today = date == vm.todayKey
     Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // One line that scrolls sideways (never wraps), so the card keeps its height from day to day.
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             var any = false
+            if (today) HealthLogic.readiness(h, vm.data.logs, LocalDate.parse(date))?.let { r ->
+                any = true; Glance(Icons.Rounded.Bolt, r.label, "Readiness")
+            }
             night?.let { any = true; Glance(Icons.Rounded.Bedtime, HealthTrends.duration(it.minutes), "Slept", progress = it.minutes.toFloat() / HealthLogic.sleepGoal(h)) }
             if (doses.isNotEmpty()) {
                 any = true

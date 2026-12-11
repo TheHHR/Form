@@ -154,6 +154,11 @@ private fun ActiveWorkoutView(vm: FormStore, nav: Nav, w: ActiveWorkout) {
                         progress = eased(if (counted.isEmpty()) 0f else doneCount / counted.size.toFloat()).let { v -> { v } },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     )
+                    // Cycle tracking on: today's phase and what it tends to mean for training.
+                    if (vm.device.cycleEnabled) com.thehhr.form.data.HealthLogic.cycle(vm.data.health.periodStarts, java.time.LocalDate.now())?.let { c ->
+                        Text("${c.phase} · ${com.thehhr.form.data.HealthLogic.cycleHint(c.phase)}", Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             itemsIndexed(entries, key = { _, e -> e.item.exerciseId }) { index, entry ->
