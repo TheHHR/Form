@@ -28,6 +28,8 @@ Guidance for AI agents working in this repository.
 - All UI follows **Material 3 Expressive**: `MaterialTheme.typography.*Emphasized` styles, `MaterialShapes` containers, `motionScheme` specs, and `ButtonDefaults.shapes()` on buttons.
 - New or changed components (cards, rows, FABs, nav, sheets) must use the M3 Expressive equivalents. Do not add ad hoc shapes or hard-coded colours; use `MaterialTheme.colorScheme` roles.
 - Keep horizontal insets consistent within a card: text, stats and action buttons share one edge.
+- Buttons, text buttons and icon buttons pass the expressive `shapes` (press morph). Appear/disappear motion uses `motionScheme` specs (`popIn()`/`popOut()` for badges and FABs), never the generic defaults.
+- Home has one card at the top (Activity). Don't add a second card there; day-level health goes on the Health page and its summary row.
 - The full-screen active workout hides the tab bar, floating nav and FABs. Keep that behaviour when changing navigation.
 
 ## Performance
@@ -37,7 +39,8 @@ Guidance for AI agents working in this repository.
 
 ## Code layout
 
-- `native/app/src/main/java/com/thehhr/form/ui/`: Compose screens (`App.kt` navigation and tabs, `WorkoutScreen.kt`, `FuelScreen.kt` home tab and activity card, `PlansScreen.kt`, `ProgressScreen.kt`, `Components.kt`, `Theme.kt`).
+- `native/app/src/main/java/com/thehhr/form/ui/`: Compose screens (`App.kt` navigation and tabs, `WorkoutScreen.kt`, `FuelScreen.kt` home tab and its one Activity card, `HealthScreen.kt` the Health page the Activity card opens, `PlansScreen.kt`, `ProgressScreen.kt`, `Components.kt`, `Theme.kt`).
+- Health data lives in the vault's `health.md` (`VaultFormat.parseHealth`/`writeHealth`). Sections a build doesn't know are carried through untouched; keep that when adding one. Steps and sleep entered by hand (`## Entered`) win over Health Connect.
 - `native/app/src/main/java/com/thehhr/form/data/`: models, workout logic, storage, health sync.
 - `native/app/src/test/`: JVM unit tests run by CI (`testBetaDebugUnitTest`).
 

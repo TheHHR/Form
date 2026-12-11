@@ -83,6 +83,9 @@ class FormStore private constructor(val app: Application) {
     // Restored straight away so rest +30s / skip from the notification work before the vault loads.
     var workout by mutableStateOf(device.loadWorkout()?.takeIf { System.currentTimeMillis() - it.startedAt < 18 * 3600_000L }); private set
     var message by mutableStateOf<String?>(null)
+    /** An Undo for one [message] text (the snackbar shows Undo only while that text is up). Set with [say]. */
+    var undo: Pair<String, () -> Unit>? = null
+    fun say(text: String, undoAction: (() -> Unit)? = null) { undo = undoAction?.let { text to it }; message = text }
     /** The finished-workout screen; set by the Finish buttons, cleared by Done or back. */
     var finished by mutableStateOf<WorkoutSummary?>(null)
     /** Where an outside entry point (notification, shortcut, tile, widget) wants the UI to go: a tab name, or "library". */
@@ -464,8 +467,11 @@ class FormStore private constructor(val app: Application) {
         HealthSync.writeMeal(this, date, entry)
     }
     fun deleteMealEntry(date: String, id: String) {
+        val entry = data.history[date]?.meals?.firstOrNull { it.id == id }
         editDay(date) { it.copy(meals = it.meals.filter { m -> m.id != id }) }
         HealthSync.deleteMeal(this, id)
+        // One tap removes it, so the snackbar offers it back.
+        if (entry != null) say(if (entry.isSkipPlaceholder) "${entry.category} no longer skipped" else "Removed ${entry.name}") { logMeal(date, entry) }
     }
     fun addWater(date: String, ml: Double) = editDay(date) { it.copy(water = (it.water + ml).coerceIn(0.0, 50000.0)) }
     fun newMealEntryId() = format.freshMealId()
@@ -557,8 +563,9 @@ class FormStore private constructor(val app: Application) {
         d.copy(health = d.health.copy(periodStarts = (d.health.periodStarts + date).distinct().sorted()))
     }
 
-    fun deletePeriodStart(date: String) = update(VaultFile.Health) { d ->
-        d.copy(health = d.health.copy(periodStarts = d.health.periodStarts - date))
+    fun deletePeriodStart(date: String) {
+        update(VaultFile.Health) { d -> d.copy(health = d.health.copy(periodStarts = d.health.periodStarts - date)) }
+        say("Removed a period start") { logPeriodStart(date) }
     }
 
     fun toggleHabit(date: String, id: String) = update(VaultFile.Health) { d ->

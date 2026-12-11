@@ -157,7 +157,12 @@ private fun MainScreen(vm: FormStore) {
     nav.selectTab = { tab = it }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) {
-        vm.message?.let { snackbar.showSnackbar(it); vm.message = null }
+        val m = vm.message ?: return@LaunchedEffect
+        val undo = vm.undo?.takeIf { it.first == m }?.second
+        val result = snackbar.showSnackbar(m, actionLabel = if (undo != null) "Undo" else null,
+            duration = if (undo != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short)
+        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) { vm.undo = null; undo?.invoke() }
+        vm.message = null
     }
     // Notification, shortcut, tile and widget entry points land on their tab, above any pushed screen.
     LaunchedEffect(vm.pendingDestination) {

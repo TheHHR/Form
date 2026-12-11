@@ -256,12 +256,13 @@ private fun Feature(icon: ImageVector, title: String, body: String) {
 private fun IntroStep(onNext: () -> Unit) = StepPage({
     Hero(Icons.Rounded.FitnessCenter, MaterialShapes.Cookie9Sided)
     Text("Welcome to Form", style = MaterialTheme.typography.headlineMediumEmphasized, textAlign = TextAlign.Center)
-    Text("A training and nutrition log that stays on your phone.", style = MaterialTheme.typography.bodyLarge,
+    Text("Training, food and health in one place, kept on your phone.", style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     Spacer(Modifier.height(8.dp))
     Feature(Icons.Rounded.Timer, "Train", "Routines, a live workout with rest timers, and your records.")
     Feature(Icons.Rounded.Restaurant, "Eat", "Meals, macros and water against targets made for you.")
-    Feature(Icons.Rounded.Folder, "Own your data", "Everything is 5 plain text files in a folder you choose. No account, no server.")
+    Feature(Icons.Rounded.Favorite, "Feel", "Sleep, steps, mood, medication and habits, from Health Connect or by hand.")
+    Feature(Icons.Rounded.Folder, "Own your data", "Everything is plain text files in a folder you choose. No account, no server.")
 }) { BigButton("Get started", onNext) }
 
 @Composable
@@ -271,18 +272,22 @@ private fun HealthStep(vm: FormStore, onDone: () -> Unit) {
     val available = remember { HealthSync.available(ctx) }
     var importProfile by remember { mutableStateOf(true) }
     var sync by remember { mutableStateOf(false) }
+    var recovery by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val request = rememberLauncherForActivityResult(HealthSync.permissionContract()) { granted ->
         // Partial grants are fine: each feature only turns on if its own permissions came back.
         val canImport = importProfile && granted.any { it in HealthSync.profilePermissions }
         val canSync = sync && granted.containsAll(HealthSync.permissions)
+        val canRecovery = recovery && granted.containsAll(HealthSync.recoveryPermissions)
         if (canImport) scope.launch { vm.message = HealthSync.importProfile(vm) } // fills the body sliders on the next page
         vm.device.healthEnabled = canSync
+        vm.device.recoveryEnabled = canRecovery
+        if (canRecovery) HealthSync.syncRecovery(vm)
         status = when {
-            canImport || canSync -> null
+            canImport || canSync || canRecovery -> null
             else -> "No permissions granted. You can connect later in Settings."
         }
-        if (canImport || canSync) onDone()
+        if (canImport || canSync || canRecovery) onDone()
     }
     StepPage({
         Hero(Icons.Rounded.Favorite, MaterialShapes.Clover4Leaf)
@@ -295,19 +300,26 @@ private fun HealthStep(vm: FormStore, onDone: () -> Unit) {
         Text("Optional. Form only asks for what you switch on, and you can change it any time in Settings or Health Connect.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Column(Modifier.fillMaxWidth()) {
-            OnboardingSwitch(0, 2, "Import my weight and height", "Reads your latest weight and height once, to fill your profile and targets.", importProfile) { importProfile = it }
-            OnboardingSwitch(1, 2, "Sync workouts and meals", "Writes finished workouts and logged meals, and reads your weight.", sync) { sync = it }
+            OnboardingSwitch(0, 3, "Import my weight and height", "Reads your latest weight and height once, to fill your profile and targets.", importProfile) { importProfile = it }
+            OnboardingSwitch(1, 3, "Sync workouts, meals and steps", "Writes finished workouts and logged meals; reads steps and active calories.", sync) { sync = it }
+            OnboardingSwitch(2, 3, "Sleep and heart rate", "Reads last night's sleep and your resting heart rate for the Health page.", recovery) { recovery = it }
         }
         status?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
     }) {
-        if (available) BigButton(if (importProfile || sync) "Connect" else "Continue", {
-            val wanted = (if (importProfile) HealthSync.profilePermissions else emptySet()) + (if (sync) HealthSync.permissions else emptySet())
+        if (available) BigButton(if (importProfile || sync || recovery) "Connect" else "Continue", {
+            // Sync also asks for steps and active calories (the same set as Settings' switch), so Home's steps work from day one.
+            val wanted = (if (importProfile) HealthSync.profilePermissions else emptySet()) +
+                (if (sync) HealthSync.permissions + HealthSync.activityRequest(ctx) else emptySet()) +
+                (if (recovery) HealthSync.recoveryPermissions else emptySet())
             if (wanted.isEmpty()) { onDone(); return@BigButton }
             scope.launch {
                 val have = HealthSync.granted(ctx)
                 if (have.containsAll(wanted)) {
                     if (importProfile) vm.message = HealthSync.importProfile(vm)
-                    vm.device.healthEnabled = sync; onDone()
+                    vm.device.healthEnabled = sync
+                    vm.device.recoveryEnabled = recovery
+                    if (recovery) HealthSync.syncRecovery(vm)
+                    onDone()
                 }
                 else request.launch(wanted)
             }
@@ -327,8 +339,8 @@ private fun FolderStep(vm: FormStore, error: String?, loading: Boolean) = StepPa
     Hero(Icons.Rounded.Folder, MaterialShapes.Cookie9Sided)
     Text("Choose your Form folder", style = MaterialTheme.typography.headlineMediumEmphasized, textAlign = TextAlign.Center)
     Text(
-        "Form keeps everything in 5 plain .md files in a folder you pick: routines, meals, training logs, " +
-            "nutrition diary and settings. Pick your existing folder to keep your data, or an empty one to start fresh. " +
+        "Form keeps everything in plain .md files in a folder you pick: routines, meals, training logs, " +
+            "nutrition diary, health and settings. Pick your existing folder to keep your data, or an empty one to start fresh. " +
             "Skip it and Form makes a Form folder in Documents.",
         textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

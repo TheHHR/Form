@@ -128,7 +128,8 @@ private fun FuelDay(vm: FormStore, nav: Nav, date: String, onDate: (String) -> U
             PeriodNav(if (isToday) "Today" else displayDate(date), "day", { onDate(ld.minusDays(1).toString()) },
                 { onDate(ld.plusDays(1).toString()) }, !isToday, onLabel = { onDate(vm.todayKey) })
         }
-        // Home's first card: the day's training (start today's routine here), then burn and steps when Health Connect is on.
+        // Home's first card: the day's training (start today's routine here), burn and steps, and the day's health at a glance.
+        // Tapping it opens the Health page on this day.
         item { ActivityCard(vm, nav, date) }
         item {
             // Hero: calories left, with the ring; macros and water as matching tonal tiles below.
@@ -168,7 +169,8 @@ private fun FuelDay(vm: FormStore, nav: Nav, date: String, onDate: (String) -> U
         item {
             Card(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Same 20 dp inset as the Activity and Calories cards above, so their content lines up.
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(44.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer),
                             contentAlignment = Alignment.Center) { Icon(Icons.Rounded.LocalDrink, null, tint = MaterialTheme.colorScheme.onSecondaryContainer) }

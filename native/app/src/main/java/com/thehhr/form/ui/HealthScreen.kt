@@ -105,10 +105,19 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
     var pickingPeriod by remember { mutableStateOf(false) }
     // The day's steps from Health Connect, re-read on every return to the app (they keep counting), as Home does.
     var hcSteps by remember(date) { mutableStateOf<Long?>(null) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(date) {
-        val job = scope.launch { if (vm.device.healthEnabled) hcSteps = com.thehhr.form.HealthSync.activity(ctx, ld)?.steps }
+    // Sync can be on without the steps permission (switched on before it covered steps): offer Allow instead of a silent "—".
+    var stepsAllowed by remember { mutableStateOf(true) }
+    var readTick by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(date, readTick) {
+        val job = scope.launch {
+            if (vm.device.healthEnabled) {
+                stepsAllowed = com.thehhr.form.HealthSync.granted(ctx).containsAll(com.thehhr.form.HealthSync.activityPermissions)
+                hcSteps = com.thehhr.form.HealthSync.activity(ctx, ld)?.steps
+            }
+        }
         onPauseOrDispose { job.cancel() }
     }
+    val askSteps = androidx.activity.compose.rememberLauncherForActivityResult(com.thehhr.form.HealthSync.permissionContract()) { readTick++ }
     val entered = health.manual[date]
     val steps = entered?.steps?.toLong() ?: hcSteps
     val night = HealthLogic.night(health, date)
@@ -150,9 +159,14 @@ fun HealthScreen(vm: FormStore, nav: Nav, startDate: String) {
                         supporting = { Text(when {
                             entered?.steps != null -> "Entered by you" + (hcSteps?.let { " · Health Connect: ${"%,d".format(it)}" } ?: "")
                             steps != null -> "From Health Connect"
+                            vm.device.healthEnabled && !stepsAllowed -> "Allow Health Connect to count them, or tap to enter"
                             else -> "Not recorded · tap to enter"
                         }) },
-                        trailing = { EditIcon("Edit steps") { editingSteps = true } },
+                        trailing = {
+                            if (vm.device.healthEnabled && !stepsAllowed && entered?.steps == null)
+                                FilledTonalButton(onClick = { askSteps.launch(com.thehhr.form.HealthSync.activityRequest(ctx)) }, shapes = ButtonDefaults.shapes()) { Text("Allow") }
+                            else EditIcon("Edit steps") { editingSteps = true }
+                        },
                     ) { Text(steps?.let { "${"%,d".format(it)} steps" } ?: "Steps", style = MaterialTheme.typography.titleMediumEmphasized) }
                     GroupedItem(i++, rows, onClick = { editingSleep = true }, leading = { HealthBadge(Icons.Rounded.Bedtime) },
                         supporting = { Text(night?.let { n ->
